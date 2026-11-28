@@ -35,14 +35,17 @@ const VOLUME_KEY = "flux:stardew:volume";
 
 function readVolume(): number {
   try {
-    const n = Number(localStorage.getItem(VOLUME_KEY));
+    const raw = localStorage.getItem(VOLUME_KEY);
+
+    if (raw === null || raw.trim() === "") return 0.65;
+    const n = Number(raw);
 
     if (Number.isFinite(n) && n >= 0 && n <= 1) return n;
   } catch {
     // ignore
   }
 
-  return 0.45;
+  return 0.65;
 }
 
 const StardewAudioContext = createContext<StardewAudioContextValue | null>(
@@ -67,14 +70,24 @@ export const StardewAudioProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const engineRef = useRef<StardewMusicEngine | null>(null);
 
-  if (!engineRef.current) {
-    engineRef.current = new StardewMusicEngine({
-      volume: readVolume(),
-      onState: setSnapshot,
-    });
-  }
+  const getEngine = useCallback((): StardewMusicEngine => {
+    if (!engineRef.current) {
+      engineRef.current = new StardewMusicEngine({
+        scene: sceneKey,
+        volume: readVolume(),
+        onState: setSnapshot,
+      });
+    }
+
+    return engineRef.current;
+  }, [sceneKey]);
 
   useEffect(() => {
+    const engine = getEngine();
+
+    engine.configure(audioEnginePref, customAssetBaseUrl);
+    engine.setScene(sceneKey);
+
     return () => {
       engineRef.current?.dispose();
       engineRef.current = null;
@@ -82,12 +95,12 @@ export const StardewAudioProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   useEffect(() => {
-    engineRef.current?.configure(audioEnginePref, customAssetBaseUrl);
-  }, [audioEnginePref, customAssetBaseUrl]);
+    getEngine().configure(audioEnginePref, customAssetBaseUrl);
+  }, [getEngine, audioEnginePref, customAssetBaseUrl]);
 
   useEffect(() => {
-    engineRef.current?.setScene(sceneKey);
-  }, [sceneKey]);
+    getEngine().setScene(sceneKey);
+  }, [getEngine, sceneKey]);
 
   // Stop music automatically if the user switches away from the stardew theme.
   useEffect(() => {
@@ -96,33 +109,58 @@ export const StardewAudioProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   }, [activeThemeId, snapshot.enabled]);
 
-  const togglePlay = useCallback(() => {
-    const engine = engineRef.current;
+  // Retry unlock on the next trusted user gesture when AudioContext stays suspended/blocked.
+  useEffect(() => {
+    if (!snapshot.enabled || snapshot.status !== "blocked") return;
 
-    if (!engine) return;
-    if (snapshot.enabled) {
+    const unlock = (event: Event) => {
+      if (!event.isTrusted) return;
+      engineRef.current?.enable();
+    };
+
+    document.addEventListener("pointerup", unlock, true);
+    document.addEventListener("keydown", unlock, true);
+
+    return () => {
+      document.removeEventListener("pointerup", unlock, true);
+      document.removeEventListener("keydown", unlock, true);
+    };
+  }, [snapshot.enabled, snapshot.status]);
+
+  const togglePlay = useCallback(() => {
+    const engine = getEngine();
+
+    if (
+      snapshot.enabled &&
+      (snapshot.status === "playing" || snapshot.status === "loading")
+    ) {
       engine.disable();
     } else {
       engine.enable();
     }
-  }, [snapshot.enabled]);
+  }, [getEngine, snapshot.enabled, snapshot.status]);
 
-  const setVolume = useCallback((v: number) => {
-    const clamped = Math.max(0, Math.min(1, v));
+  const setVolume = useCallback(
+    (v: number) => {
+      const clamped = Math.max(0, Math.min(1, v));
 
-    try {
-      localStorage.setItem(VOLUME_KEY, String(clamped));
-    } catch {
-      // ignore
-    }
-    engineRef.current?.setVolume(clamped);
-  }, []);
+      try {
+        localStorage.setItem(VOLUME_KEY, String(clamped));
+      } catch {
+        // ignore
+      }
+      getEngine().setVolume(clamped);
+    },
+    [getEngine],
+  );
 
   const meta = STARDEW_TRACKS[sceneKey];
 
   const value = useMemo<StardewAudioContextValue>(
     () => ({
-      playing: snapshot.enabled,
+      playing:
+        snapshot.enabled &&
+        (snapshot.status === "playing" || snapshot.status === "loading"),
       status: snapshot.status,
       activeEngine: snapshot.activeEngine,
       volume: snapshot.volume,

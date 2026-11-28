@@ -153,7 +153,19 @@ export function StardewFarmHero({
     setWeatherMode,
     setFarmCollapsed,
   } = useStardewEnv();
-  const { playing, trackTitle, sceneZh, togglePlay } = useStardewAudio();
+  const { playing, status, activeEngine, trackTitle, sceneZh, togglePlay } =
+    useStardewAudio();
+
+  const statusText =
+    status === "loading"
+      ? "载入中…"
+      : status === "blocked"
+        ? "点击继续"
+        : status === "playing"
+          ? activeEngine === "synth"
+            ? "合成中"
+            : "播放中"
+          : "已暂停";
 
   const [clock, setClock] = useState(formatNowClock);
   const [popoverOpen, setPopoverOpen] = useState(false);
@@ -261,40 +273,42 @@ export function StardewFarmHero({
 
   if (farmCollapsed) {
     return (
-      <div className="stardew-wood-sign mb-5 flex h-11 items-center justify-between gap-2 px-3 sm:px-4">
-        <div className="flex min-w-0 items-center gap-2.5 text-xs font-bold">
-          <span className="truncate">{siteConfig.name}</span>
-          {totalCount !== undefined && (
-            <span className="stardew-inset px-1.5 py-0.5 tabular-nums text-success">
-              在线 {onlineCount ?? 0}/{totalCount}
+      <div className="border-b-[3px] border-[var(--stardew-wood-outer)] bg-[var(--stardew-wood-bg)] text-foreground">
+        <div className="mx-auto flex h-11 w-full max-w-[1440px] items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-2.5 text-xs font-bold">
+            <span className="truncate">{siteConfig.name}</span>
+            {totalCount !== undefined && (
+              <span className="stardew-inset px-1.5 py-0.5 tabular-nums text-success">
+                在线 {onlineCount ?? 0}/{totalCount}
+              </span>
+            )}
+            <span className="hidden text-default-500 sm:inline">
+              {sceneZh} · {WEATHER_LABELS[effectiveWeather]}
             </span>
-          )}
-          <span className="hidden text-default-500 sm:inline">
-            {sceneZh} · {WEATHER_LABELS[effectiveWeather]}
-          </span>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            className="stardew-inset px-2 py-1 text-xs font-semibold hover:bg-default-200"
-            type="button"
-            onClick={() => setMode(isNight ? "light" : "dark")}
-          >
-            {isNight ? "夜晚" : "白天"}
-          </button>
-          <button
-            className="rounded bg-primary px-2 py-1 text-xs font-semibold text-primary-foreground"
-            type="button"
-            onClick={togglePlay}
-          >
-            {playing ? "暂停" : "配乐"}
-          </button>
-          <button
-            className="stardew-inset px-2 py-1 text-xs font-semibold hover:bg-default-200"
-            type="button"
-            onClick={() => setFarmCollapsed(false)}
-          >
-            展开农场
-          </button>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              className="stardew-inset px-2 py-1 text-xs font-semibold hover:bg-default-200"
+              type="button"
+              onClick={() => setMode(isNight ? "light" : "dark")}
+            >
+              {isNight ? "夜晚" : "白天"}
+            </button>
+            <button
+              className="rounded bg-primary px-2 py-1 text-xs font-semibold text-primary-foreground"
+              type="button"
+              onClick={togglePlay}
+            >
+              {playing ? "暂停" : status === "blocked" ? "继续" : "配乐"}
+            </button>
+            <button
+              className="stardew-inset px-2 py-1 text-xs font-semibold hover:bg-default-200"
+              type="button"
+              onClick={() => setFarmCollapsed(false)}
+            >
+              展开农场
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -303,16 +317,16 @@ export function StardewFarmHero({
   return (
     <section
       aria-label="星露谷农场风景"
-      className="stardew-wood-frame relative mb-6 overflow-visible"
+      className="stardew-farm-hero relative w-full overflow-visible"
     >
       <div
-        className="relative aspect-[1280/475] min-h-[168px] max-h-[300px] w-full overflow-hidden rounded-[2px]"
+        className="relative h-full w-full overflow-hidden"
         style={{ background: FALLBACK_GRADIENTS[sceneKey] }}
       >
         {!bgFailed && (
           <img
             alt={`${siteConfig.name} ${sceneZh}农场`}
-            className="stardew-pixelated block h-full w-full object-cover object-center"
+            className="stardew-pixelated stardew-farm-hero-img block h-full w-full"
             src={bgUrl}
             onError={() => setFailedUrl(bgUrl)}
           />
@@ -323,177 +337,179 @@ export function StardewFarmHero({
           height={238}
           width={640}
         />
+      </div>
 
-        {/* 1. Top-Left Wood Site Plaque */}
-        <div className="stardew-wood-sign absolute left-3 top-3 z-20 px-3 py-1.5 text-center sm:left-5 sm:top-3.5 sm:px-4 sm:py-2">
-          <div className="text-xs font-extrabold tracking-wide sm:text-sm">
-            {siteConfig.name}
-          </div>
-          <div className="mt-0.5 text-[11px] font-semibold tabular-nums text-default-500">
-            {totalCount !== undefined
-              ? `在线 ${onlineCount ?? 0} / ${totalCount}`
-              : "星露谷牧场"}
-          </div>
+      {/* 1. Top-Left Wood Site Plaque */}
+      <div className="stardew-wood-sign absolute left-2.5 top-2.5 z-20 max-w-[calc((100%-76px)/2)] px-2.5 py-1.5 text-center sm:left-5 sm:top-3.5 sm:max-w-none sm:px-4 sm:py-2 lg:left-8">
+        <div className="truncate text-xs font-extrabold tracking-wide sm:text-sm">
+          {siteConfig.name}
         </div>
+        <div className="mt-0.5 truncate text-[10px] font-semibold tabular-nums text-default-500 sm:text-[11px]">
+          {totalCount !== undefined
+            ? `在线 ${onlineCount ?? 0} / ${totalCount}`
+            : "星露谷牧场"}
+        </div>
+      </div>
 
-        {/* 2. Top-Center Minimal Music Track & Play Triangle */}
-        <div className="stardew-hero-shadow pointer-events-auto absolute left-1/2 top-2.5 z-20 flex -translate-x-1/2 flex-col items-center text-center text-[#fff9ec] sm:top-3.5">
+      {/* 2. Top-Center Minimal Music Track & Play Triangle */}
+      <div className="stardew-hero-shadow pointer-events-none absolute inset-x-2.5 top-2.5 z-20 flex flex-col-reverse items-center gap-1.5 text-center text-[#fff9ec] sm:inset-x-auto sm:left-1/2 sm:top-3.5 sm:-translate-x-1/2 sm:flex-col sm:gap-1">
+        <div className="flex max-w-[90vw] flex-col items-center px-2 sm:max-w-xs sm:px-0">
           <div className="text-[11px] opacity-90">
-            {sceneZh} · {playing ? "播放中" : "已暂停"}
+            {sceneZh} · {statusText}
           </div>
-          <div className="mt-0.5 max-w-[160px] truncate text-xs font-extrabold tracking-wide sm:max-w-xs sm:text-sm">
+          <div className="mt-0.5 max-w-full truncate text-xs font-extrabold tracking-wide sm:text-sm">
             {trackTitle}
           </div>
-          <button
-            aria-label={playing ? "暂停背景音乐" : "播放背景音乐"}
-            className="mt-1 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-transform hover:scale-110"
-            type="button"
-            onClick={togglePlay}
-          >
-            <PlayTriangleIcon playing={playing} />
-          </button>
         </div>
-
-        {/* 3. Top-Right Wood Clock & Weather Plaque */}
-        <div
-          ref={popoverRef}
-          className="absolute right-3 top-3 z-30 sm:right-5 sm:top-3.5"
+        <button
+          aria-label={
+            playing
+              ? "暂停背景音乐"
+              : status === "blocked"
+                ? "继续播放背景音乐"
+                : "播放背景音乐"
+          }
+          className="pointer-events-auto flex h-11 w-11 cursor-pointer items-center justify-center rounded-full transition-transform hover:scale-110 sm:h-9 sm:w-9"
+          type="button"
+          onClick={togglePlay}
         >
-          <button
-            aria-expanded={popoverOpen}
-            aria-label="切换季节、昼夜和天气"
-            className="stardew-wood-sign flex cursor-pointer items-center gap-2.5 px-2.5 py-1.5 text-left hover:brightness-105 sm:px-3"
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setPopoverOpen((v) => !v);
-            }}
-          >
+          <PlayTriangleIcon playing={playing} />
+        </button>
+      </div>
+
+      {/* 3. Top-Right Wood Clock & Weather Plaque */}
+      <div
+        ref={popoverRef}
+        className="absolute right-2.5 top-2.5 z-30 max-w-[calc((100%-76px)/2)] sm:right-5 sm:top-3.5 sm:max-w-none lg:right-8"
+      >
+        <button
+          aria-expanded={popoverOpen}
+          aria-label="切换季节、昼夜和天气"
+          className="stardew-wood-sign flex w-full cursor-pointer items-center justify-between gap-1.5 px-2 py-1.5 text-left hover:brightness-105 sm:w-auto sm:gap-2.5 sm:px-3"
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setPopoverOpen((v) => !v);
+          }}
+        >
+          <div className="min-w-0">
+            <div className="truncate text-[10px] font-semibold text-default-500 sm:text-[11px]">
+              {SEASON_LABELS[effectiveSeason]} ·{" "}
+              {WEATHER_LABELS[effectiveWeather]}
+            </div>
+            <div className="text-sm font-extrabold tabular-nums leading-tight sm:text-base">
+              {clock}
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <PhasePixelIcon isNight={isNight} />
+            <ChevronDown className="h-3.5 w-3.5 text-default-500" />
+          </div>
+        </button>
+
+        {popoverOpen && (
+          <div className="stardew-wood-frame absolute right-0 z-40 mt-2 w-64 space-y-3 p-3 text-xs">
             <div>
-              <div className="text-[11px] font-semibold text-default-500">
-                {SEASON_LABELS[effectiveSeason]} ·{" "}
-                {WEATHER_LABELS[effectiveWeather]}
-              </div>
-              <div className="text-sm font-extrabold tabular-nums leading-tight sm:text-base">
-                {clock}
+              <div className="mb-1.5 font-bold text-default-500">季节场景</div>
+              <div className="grid grid-cols-5 gap-1">
+                {SEASON_CHOICES.map((opt) => {
+                  const active = seasonMode === opt.key;
+
+                  return (
+                    <button
+                      key={opt.key}
+                      className={`rounded px-1.5 py-1 font-semibold transition-colors ${
+                        active
+                          ? "bg-primary text-primary-foreground"
+                          : "stardew-inset hover:bg-default-200"
+                      }`}
+                      type="button"
+                      onClick={() => setSeasonMode(opt.key)}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
-            <div className="flex items-center gap-1">
-              <PhasePixelIcon isNight={isNight} />
-              <ChevronDown className="h-3.5 w-3.5 text-default-500" />
-            </div>
-          </button>
 
-          {popoverOpen && (
-            <div className="stardew-wood-frame absolute right-0 z-40 mt-2 w-64 space-y-3 p-3 text-xs">
-              <div>
-                <div className="mb-1.5 font-bold text-default-500">
-                  季节场景
-                </div>
-                <div className="grid grid-cols-5 gap-1">
-                  {SEASON_CHOICES.map((opt) => {
-                    const active = seasonMode === opt.key;
-
-                    return (
-                      <button
-                        key={opt.key}
-                        className={`rounded px-1.5 py-1 font-semibold transition-colors ${
-                          active
-                            ? "bg-primary text-primary-foreground"
-                            : "stardew-inset hover:bg-default-200"
-                        }`}
-                        type="button"
-                        onClick={() => setSeasonMode(opt.key)}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <div className="mb-1.5 font-bold text-default-500">
-                  昼夜外观
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    className={`rounded py-1 font-semibold ${
-                      !isNight
-                        ? "bg-primary text-primary-foreground"
-                        : "stardew-inset hover:bg-default-200"
-                    }`}
-                    type="button"
-                    onClick={() => setMode("light")}
-                  >
-                    白天
-                  </button>
-                  <button
-                    className={`rounded py-1 font-semibold ${
-                      isNight
-                        ? "bg-primary text-primary-foreground"
-                        : "stardew-inset hover:bg-default-200"
-                    }`}
-                    type="button"
-                    onClick={() => setMode("dark")}
-                  >
-                    夜晚
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <div className="mb-1.5 font-bold text-default-500">
-                  天气粒子
-                </div>
-                <div className="grid grid-cols-5 gap-1">
-                  {WEATHER_CHOICES.map((opt) => {
-                    const active = weatherMode === opt.key;
-
-                    return (
-                      <button
-                        key={opt.key}
-                        className={`rounded px-1 py-1 text-[11px] font-semibold ${
-                          active
-                            ? "bg-primary text-primary-foreground"
-                            : "stardew-inset hover:bg-default-200"
-                        }`}
-                        type="button"
-                        onClick={() => setWeatherMode(opt.key)}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between border-t border-divider pt-2">
-                <span className="text-default-500">
-                  当前季节：{SEASON_LABELS[effectiveSeason]}（
-                  {
-                    SEASON_LABELS[
-                      seasonMode === "auto"
-                        ? (effectiveSeason as Season)
-                        : seasonMode
-                    ]
-                  }
-                  ）
-                </span>
+            <div>
+              <div className="mb-1.5 font-bold text-default-500">昼夜外观</div>
+              <div className="grid grid-cols-2 gap-1.5">
                 <button
-                  className="stardew-inset px-2 py-1 font-semibold hover:bg-default-200"
+                  className={`rounded py-1 font-semibold ${
+                    !isNight
+                      ? "bg-primary text-primary-foreground"
+                      : "stardew-inset hover:bg-default-200"
+                  }`}
                   type="button"
-                  onClick={() => {
-                    setFarmCollapsed(true);
-                    setPopoverOpen(false);
-                  }}
+                  onClick={() => setMode("light")}
                 >
-                  收起农场
+                  白天
+                </button>
+                <button
+                  className={`rounded py-1 font-semibold ${
+                    isNight
+                      ? "bg-primary text-primary-foreground"
+                      : "stardew-inset hover:bg-default-200"
+                  }`}
+                  type="button"
+                  onClick={() => setMode("dark")}
+                >
+                  夜晚
                 </button>
               </div>
             </div>
-          )}
-        </div>
+
+            <div>
+              <div className="mb-1.5 font-bold text-default-500">天气粒子</div>
+              <div className="grid grid-cols-5 gap-1">
+                {WEATHER_CHOICES.map((opt) => {
+                  const active = weatherMode === opt.key;
+
+                  return (
+                    <button
+                      key={opt.key}
+                      className={`rounded px-1 py-1 text-[11px] font-semibold ${
+                        active
+                          ? "bg-primary text-primary-foreground"
+                          : "stardew-inset hover:bg-default-200"
+                      }`}
+                      type="button"
+                      onClick={() => setWeatherMode(opt.key)}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between border-t border-divider pt-2">
+              <span className="text-default-500">
+                当前季节：{SEASON_LABELS[effectiveSeason]}（
+                {
+                  SEASON_LABELS[
+                    seasonMode === "auto"
+                      ? (effectiveSeason as Season)
+                      : seasonMode
+                  ]
+                }
+                ）
+              </span>
+              <button
+                className="stardew-inset px-2 py-1 font-semibold hover:bg-default-200"
+                type="button"
+                onClick={() => {
+                  setFarmCollapsed(true);
+                  setPopoverOpen(false);
+                }}
+              >
+                收起农场
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );

@@ -41,7 +41,7 @@ export class StardewMusicEngine {
   private desired: SceneKey = "spring-day";
   private pref: AudioEnginePref = "auto";
   private customBase = "";
-  private volume = 0.45;
+  private volume = 0.65;
   private fadeSeconds = 3;
   private requestSeq = 0;
   private loadingSeq: number | null = null;
@@ -50,10 +50,12 @@ export class StardewMusicEngine {
   private onState: (snap: MusicSnapshot) => void;
 
   constructor(options: {
+    scene?: SceneKey;
     volume?: number;
     onState: (snap: MusicSnapshot) => void;
   }) {
-    this.volume = options.volume ?? 0.45;
+    this.desired = options.scene ?? "spring-day";
+    this.volume = options.volume ?? 0.65;
     this.onState = options.onState;
   }
 
@@ -92,11 +94,30 @@ export class StardewMusicEngine {
 
         return;
       }
+      // Synchronously trigger a 1-sample silent buffer inside user gesture to unlock strict browsers.
+      try {
+        const silent = this.context.createBuffer(1, 1, this.context.sampleRate);
+        const src = this.context.createBufferSource();
+
+        src.buffer = silent;
+        src.connect(this.context.destination);
+        src.start(0);
+      } catch {
+        // ignore unlock errors
+      }
       if (this.context.state !== "running") {
         this.emit("blocked");
-        void Promise.resolve(this.context.resume()).catch(() => {
-          if (this.enabled) this.emit("blocked");
-        });
+        void Promise.resolve(this.context.resume())
+          .then(() => {
+            if (this.enabled && this.context?.state === "running") {
+              void this.playCurrent();
+            } else if (this.enabled) {
+              this.emit("blocked");
+            }
+          })
+          .catch(() => {
+            if (this.enabled) this.emit("blocked");
+          });
       } else {
         void this.playCurrent();
       }
@@ -229,6 +250,11 @@ export class StardewMusicEngine {
     const promise = fetch(url)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const ct = res.headers.get("content-type") || "";
+
+        if (ct.includes("text/html")) {
+          throw new Error("Unexpected HTML response");
+        }
 
         return res.arrayBuffer();
       })
@@ -311,11 +337,15 @@ export class StardewMusicEngine {
         this.resumePoint?.id === scene
           ? this.resumePoint.offset % buffer.duration
           : 0;
+      const safeOffset =
+        Number.isFinite(offset) && buffer.duration > 0.1
+          ? Math.max(0, Math.min(offset, buffer.duration - 0.05))
+          : 0;
       const voice: Voice = {
         id: scene,
         source,
         gain,
-        offset,
+        offset: safeOffset,
         started: now,
         envelope: { from: 0, to: 0, time: now, duration: 0 },
       };
@@ -337,7 +367,7 @@ export class StardewMusicEngine {
       for (const prev of this.voices) {
         if (prev !== voice) this.retireVoice(prev, fade);
       }
-      source.start(now, offset);
+      source.start(now, safeOffset);
       this.rampVoice(voice, 1, fade);
       this.activeVoice = voice;
       this.resumePoint = null;

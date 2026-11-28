@@ -63,6 +63,9 @@ export default function AdminLayout({
   const collapsed = !isMobile && isCollapsed;
   const { activeThemeId } = useThemeContext();
   const isStardew = activeThemeId === "stardew";
+  const isStardewHeroRoute =
+    isStardew &&
+    (location.pathname === "/dashboard" || location.pathname === "/node");
 
   // 菜单项配置：管理员按 线路 / 分发 / 系统 分组（用户页含分组和限速），普通用户保持原样
   const menuItems: MenuItem[] = [
@@ -430,7 +433,17 @@ export default function AdminLayout({
         )}
 
         <main ref={mainRef} className="flex-1 overflow-y-auto scrollbar-hide">
-          <div className="mx-auto h-full w-full max-w-6xl">{children}</div>
+          <div
+            className={
+              isStardewHeroRoute
+                ? "h-full w-full"
+                : isStardew
+                  ? "mx-auto h-full w-full max-w-[1440px]"
+                  : "mx-auto h-full w-full max-w-6xl"
+            }
+          >
+            {children}
+          </div>
         </main>
       </div>
     </div>

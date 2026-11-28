@@ -87,8 +87,29 @@ export class PastoralSynthEngine {
     if (!this.ctx || !this.master) return;
 
     this.playing = true;
-    this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.25);
-    this.restartLoop();
+    if (this.ctx.state === "running") {
+      this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.25);
+      this.restartLoop();
+    } else {
+      void Promise.resolve(this.ctx.resume())
+        .then(() => {
+          if (
+            !this.playing ||
+            !this.ctx ||
+            !this.master ||
+            this.ctx.state !== "running"
+          ) {
+            return;
+          }
+          this.master.gain.setTargetAtTime(
+            this.volume,
+            this.ctx.currentTime,
+            0.25,
+          );
+          this.restartLoop();
+        })
+        .catch(() => {});
+    }
   }
 
   public switchScene(scene: SceneKey): void {
@@ -168,7 +189,7 @@ export class PastoralSynthEngine {
     filter.frequency.setValueAtTime(1750, now);
 
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.18, now + 0.03);
+    gain.gain.linearRampToValueAtTime(0.28, now + 0.03);
     gain.gain.exponentialRampToValueAtTime(0.001, now + durSec * 1.4);
 
     osc.connect(filter);
@@ -186,7 +207,7 @@ export class PastoralSynthEngine {
       bOsc.type = "triangle";
       bOsc.frequency.setValueAtTime(bFreq, now);
       bGain.gain.setValueAtTime(0.001, now);
-      bGain.gain.linearRampToValueAtTime(0.12, now + 0.08);
+      bGain.gain.linearRampToValueAtTime(0.18, now + 0.08);
       bGain.gain.exponentialRampToValueAtTime(0.001, now + durSec * 2.1);
       bOsc.connect(bGain);
       bGain.connect(this.master);

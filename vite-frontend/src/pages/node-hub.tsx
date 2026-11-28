@@ -64,49 +64,57 @@ export default function NodeHubPage() {
   }, [location.state, location.pathname, navigate]);
 
   return (
-    <AnimatedPage className="px-4 py-6 lg:px-10 lg:py-8">
+    <AnimatedPage className={isStardew ? "" : "px-4 py-6 lg:px-10 lg:py-8"}>
       {isStardew && tab === "nodes" && monitorNode === null && (
         <StardewFarmHero />
       )}
-      <PageHeader
-        description={
-          tab === "kernels"
-            ? "服务器上安装的 Xray / sing-box / Snell 等内核，节点（入站）跑在内核上"
-            : "装了 agent 的服务器：实时状态、监控和管理都在这里"
+      <div
+        className={
+          isStardew
+            ? "mx-auto w-full max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8 lg:py-6"
+            : ""
         }
-        title="服务器"
-      />
-      <PageTabs
-        tabs={[
-          { key: "nodes", label: "服务器" },
-          { key: "kernels", label: "内核" },
-        ]}
-        value={tab}
-        onChange={setTab}
-      />
-      {tab === "kernels" ? (
-        <KernelsTab
-          installRequest={install}
-          onInstallRequestHandled={() => setInstall(null)}
+      >
+        <PageHeader
+          description={
+            tab === "kernels"
+              ? "服务器上安装的 Xray / sing-box / Snell 等内核，节点（入站）跑在内核上"
+              : "装了 agent 的服务器：实时状态、监控和管理都在这里"
+          }
+          title="服务器"
         />
-      ) : (
-        <>
-          {monitorNode !== null && (
-            <NodeMonitorDetail
-              key={monitorNode}
-              nodeId={monitorNode}
-              onBack={() => setMonitorNode(null)}
-            />
-          )}
-          <div className={monitorNode !== null ? "hidden" : ""}>
-            <NodePage
-              embedded
-              active={monitorNode === null}
-              onOpenMonitor={setMonitorNode}
-            />
-          </div>
-        </>
-      )}
+        <PageTabs
+          tabs={[
+            { key: "nodes", label: "服务器" },
+            { key: "kernels", label: "内核" },
+          ]}
+          value={tab}
+          onChange={setTab}
+        />
+        {tab === "kernels" ? (
+          <KernelsTab
+            installRequest={install}
+            onInstallRequestHandled={() => setInstall(null)}
+          />
+        ) : (
+          <>
+            {monitorNode !== null && (
+              <NodeMonitorDetail
+                key={monitorNode}
+                nodeId={monitorNode}
+                onBack={() => setMonitorNode(null)}
+              />
+            )}
+            <div className={monitorNode !== null ? "hidden" : ""}>
+              <NodePage
+                embedded
+                active={monitorNode === null}
+                onOpenMonitor={setMonitorNode}
+              />
+            </div>
+          </>
+        )}
+      </div>
     </AnimatedPage>
   );
 }

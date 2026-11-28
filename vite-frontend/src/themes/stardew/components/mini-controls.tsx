@@ -10,9 +10,26 @@ import { useThemeContext } from "@/themes/context";
 export function StardewSidebarControls({ collapsed }: { collapsed: boolean }) {
   const { effectiveMode, setMode } = useThemeContext();
   const { effectiveSeason } = useStardewEnv();
-  const { playing, activeEngine, volume, trackTitle, togglePlay, setVolume } =
-    useStardewAudio();
+  const {
+    playing,
+    status,
+    activeEngine,
+    volume,
+    trackTitle,
+    togglePlay,
+    setVolume,
+  } = useStardewAudio();
   const isNight = effectiveMode === "dark";
+  const statusLabel =
+    status === "loading"
+      ? "载入中…"
+      : status === "blocked"
+        ? "点击继续"
+        : status === "playing"
+          ? activeEngine === "ogg"
+            ? "原声播放中"
+            : "16-bit 合成中"
+          : "已暂停";
 
   if (collapsed) {
     return (
@@ -52,12 +69,7 @@ export function StardewSidebarControls({ collapsed }: { collapsed: boolean }) {
           </div>
           <div className="truncate text-[11px] text-default-500">
             {SEASON_LABELS[effectiveSeason]}
-            {isNight ? "夜" : "日"} ·{" "}
-            {playing
-              ? activeEngine === "ogg"
-                ? "原声播放中"
-                : "16-bit 合成中"
-              : "已暂停"}
+            {isNight ? "夜" : "日"} · {statusLabel}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">

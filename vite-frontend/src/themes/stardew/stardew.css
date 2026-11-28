@@ -64,10 +64,39 @@
   border-radius: 3px;
 }
 
+/* Full-bleed farm panorama geometry (mirrors stardew-monitor proportions) */
+.stardew-farm-hero {
+  position: relative;
+  width: 100%;
+  height: clamp(290px, 24vw, 390px);
+  border-bottom: 3px solid var(--stardew-wood-outer);
+  box-shadow: 0 2px 0 var(--stardew-wood-inner);
+}
+
+.stardew-farm-hero-img {
+  object-fit: cover;
+  object-position: 46% 48%;
+}
+
+@media (max-width: 900px) and (min-width: 661px) {
+  .stardew-farm-hero {
+    height: clamp(310px, calc(740px - 46vw), 390px);
+  }
+}
+
+@media (max-width: 660px) {
+  .stardew-farm-hero {
+    height: clamp(290px, calc(64vw + 76px), 380px);
+  }
+}
+
 .stardew-hero-shadow {
   text-shadow:
-    0 2px 6px rgba(10, 14, 22, 0.85),
-    0 1px 2px rgba(0, 0, 0, 0.95);
+    -1px 0 rgba(20, 32, 18, 0.92),
+    1px 0 rgba(20, 32, 18, 0.92),
+    0 -1px rgba(20, 32, 18, 0.92),
+    0 1px rgba(20, 32, 18, 0.92),
+    0 2px 6px rgba(10, 14, 22, 0.85);
 }
 
 /* Skin FLUX shared UI primitives when stardew theme is active */
