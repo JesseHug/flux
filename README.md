@@ -32,9 +32,10 @@ agent：在面板 **服务器** 页新建服务器，复制生成的安装命令
 
 感谢以下项目以及所有上游项目：
 
-- FLYX (`kure29/flyx`)
+- [kure29/flyx](https://github.com/kure29/flyx)
 - [Sagit-chu/flvx](https://github.com/Sagit-chu/flvx)
 - [bqlpfy/flux-panel](https://github.com/bqlpfy/flux-panel)
+- [howbit/stardew-monitor](https://github.com/howbit/stardew-monitor)（星露谷主题灵感参考）
 
 ## 免责声明
 
