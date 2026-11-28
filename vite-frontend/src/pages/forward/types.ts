@@ -20,6 +20,7 @@ export interface Forward {
   federationShareFlow?: number;
   maxConn?: number;
   createdTime: string;
+  updatedTime?: number;
   userName?: string;
   userId?: number;
   inx?: number;

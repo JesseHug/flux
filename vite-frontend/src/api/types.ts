@@ -92,6 +92,7 @@ export interface ForwardApiItem {
   proxyProtocol?: number;
   proxyProtocolReceive?: number;
   proxyProtocolSend?: number;
+  updatedTime?: number;
   inx?: number;
   [key: string]: unknown;
 }
@@ -456,6 +457,20 @@ export interface UpdatePasswordPayload {
 export interface BackupImportPayload {
   types: string[];
   [key: string]: unknown;
+}
+
+export interface BackupImportResult {
+  usersImported: number;
+  nodesImported: number;
+  tunnelsImported: number;
+  forwardsImported: number;
+  userTunnelsImported: number;
+  speedLimitsImported: number;
+  tunnelGroupsImported: number;
+  userGroupsImported: number;
+  permissionsImported: number;
+  configsImported: number;
+  inboundsImported: number;
 }
 
 export interface NodeMetricApiItem {

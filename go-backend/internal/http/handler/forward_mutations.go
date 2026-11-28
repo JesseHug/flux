@@ -81,13 +81,6 @@ func (h *Handler) forwardCreate(w http.ResponseWriter, r *http.Request) {
 		response.WriteJSON(w, response.Err(-2, err.Error()))
 		return
 	}
-	port := asInt(req["inPort"], 0)
-	if port <= 0 {
-		port = h.pickTunnelPort(tunnelID)
-	}
-	if port <= 0 {
-		port = 10000
-	}
 	entryNodes, _ := h.tunnelEntryNodeIDs(tunnelID)
 	isNftTunnel, _, err := h.tunnelUsesNftables(tunnelID)
 	if err != nil {
@@ -111,24 +104,6 @@ func (h *Handler) forwardCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	for _, nodeID := range entryNodes {
-		node, nodeErr := h.getNodeRecord(nodeID)
-		if nodeErr != nil {
-			continue
-		}
-		if err := validateRemoteNodePort(node, port); err != nil {
-			response.WriteJSON(w, response.ErrDefault(err.Error()))
-			return
-		}
-		if err := validateLocalNodePort(node, port); err != nil {
-			response.WriteJSON(w, response.ErrDefault(err.Error()))
-			return
-		}
-		if err := h.validateForwardPortAvailability(node, port, 0); err != nil {
-			response.WriteJSON(w, response.ErrDefault(err.Error()))
-			return
-		}
-	}
 	now := time.Now().UnixMilli()
 	inx := h.repo.NextIndex("forward")
 	userName := h.repo.GetUsernameByID(userID)
@@ -143,20 +118,69 @@ func (h *Handler) forwardCreate(w http.ResponseWriter, r *http.Request) {
 	proxyProtocol := asInt(req["proxyProtocol"], 0)
 	proxyProtocolReceive := asInt(req["proxyProtocolReceive"], 0)
 	proxyProtocolSend := asInt(req["proxyProtocolSend"], proxyProtocol)
+	strategy := defaultString(asString(req["strategy"]), "fifo")
 
-	forwardID, err := h.repo.CreateForwardTx(userID, userName, name, tunnelID, remoteAddr, defaultString(asString(req["strategy"]), "fifo"), now, inx, entryNodes, port, inIp, nullableInt(speedID), maxConn, ipMaxConn, nullableInt(ipSpeedID), proxyProtocol, proxyProtocolReceive, proxyProtocolSend)
-	if err != nil {
-		response.WriteJSON(w, response.Err(-2, err.Error()))
+	var (
+		forwardID      int64
+		createdForward *forwardRecord
+		allocErrMsg    string
+		allocErrCode   int
+	)
+	func() {
+		h.forwardPortMu.Lock()
+		defer h.forwardPortMu.Unlock()
+
+		port := asInt(req["inPort"], 0)
+		if port <= 0 {
+			port = h.pickTunnelPort(tunnelID)
+		}
+		if port <= 0 {
+			port = 10000
+		}
+		for _, nodeID := range entryNodes {
+			node, nodeErr := h.getNodeRecord(nodeID)
+			if nodeErr != nil {
+				continue
+			}
+			if err := validateRemoteNodePort(node, port); err != nil {
+				allocErrCode, allocErrMsg = -1, err.Error()
+				return
+			}
+			if err := validateLocalNodePort(node, port); err != nil {
+				allocErrCode, allocErrMsg = -1, err.Error()
+				return
+			}
+			if err := h.validateForwardPortAvailability(node, port, 0); err != nil {
+				allocErrCode, allocErrMsg = -1, err.Error()
+				return
+			}
+		}
+
+		id, txErr := h.repo.CreateForwardTx(userID, userName, name, tunnelID, remoteAddr, strategy, now, inx, entryNodes, port, inIp, nullableInt(speedID), maxConn, ipMaxConn, nullableInt(ipSpeedID), proxyProtocol, proxyProtocolReceive, proxyProtocolSend)
+		if txErr != nil {
+			allocErrCode, allocErrMsg = -2, txErr.Error()
+			return
+		}
+		created, getErr := h.getForwardRecord(id)
+		if getErr != nil {
+			allocErrCode, allocErrMsg = -2, getErr.Error()
+			return
+		}
+		forwardID = id
+		createdForward = created
+	}()
+	if allocErrCode != 0 {
+		response.WriteJSON(w, response.Err(allocErrCode, allocErrMsg))
 		return
 	}
-	createdForward, err := h.getForwardRecord(forwardID)
+	warnings, err := h.syncForwardServicesWithWarnings(createdForward, "UpdateService", true)
 	if err != nil {
-		response.WriteJSON(w, response.Err(-2, err.Error()))
-		return
-	}
-	if err := h.syncForwardServices(createdForward, "UpdateService", true); err != nil {
 		_ = h.deleteForwardByID(forwardID)
 		response.WriteJSON(w, response.ErrDefault(err.Error()))
+		return
+	}
+	if len(warnings) > 0 {
+		response.WriteJSON(w, response.OK(map[string]interface{}{"warnings": warnings}))
 		return
 	}
 	response.WriteJSON(w, response.OKEmpty())
@@ -276,16 +300,8 @@ func (h *Handler) forwardUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	port := asInt(req["inPort"], 0)
-	if port <= 0 {
-		minPort := h.repo.GetMinForwardPort(id)
-		if minPort.Valid {
-			port = int(minPort.Int64)
-		}
-		if port <= 0 {
-			port = h.pickTunnelPort(tunnelID)
-		}
-	}
+	// Keep non-port tunnel/inIp validation before port serialization, and
+	// serialize port resolution, availability checks, and persistence across workers.
 	hasInIP := false
 	inIp := ""
 	if rawInIP, ok := req["inIp"]; ok {
@@ -314,24 +330,6 @@ func (h *Handler) forwardUpdate(w http.ResponseWriter, r *http.Request) {
 		removedNodeIDs = diffInt64s(oldNodeIDs, newNodeIDs)
 		keptNodeIDs = diffInt64s(oldNodeIDs, removedNodeIDs)
 	}
-	for _, nodeID := range fwdEntryNodes {
-		node, nodeErr := h.getNodeRecord(nodeID)
-		if nodeErr != nil {
-			continue
-		}
-		if err := validateRemoteNodePort(node, port); err != nil {
-			response.WriteJSON(w, response.ErrDefault(err.Error()))
-			return
-		}
-		if err := validateLocalNodePort(node, port); err != nil {
-			response.WriteJSON(w, response.ErrDefault(err.Error()))
-			return
-		}
-		if err := h.validateForwardPortAvailability(node, port, id); err != nil {
-			response.WriteJSON(w, response.ErrDefault(err.Error()))
-			return
-		}
-	}
 	now := time.Now().UnixMilli()
 	maxConn := asInt(req["maxConn"], forward.MaxConn)
 	ipMaxConn := asInt(req["ipMaxConn"], forward.IPMaxConn)
@@ -342,26 +340,71 @@ func (h *Handler) forwardUpdate(w http.ResponseWriter, r *http.Request) {
 	proxyProtocolReceive := asInt(req["proxyProtocolReceive"], forward.ProxyProtocolReceive)
 	proxyProtocolSend := asInt(req["proxyProtocolSend"], forward.ProxyProtocolSend)
 
-	if err := h.repo.UpdateForward(id, name, tunnelID, remoteAddr, strategy, now, newSpeedID, maxConn, ipMaxConn, newIPSpeedID, proxyProtocol, proxyProtocolReceive, proxyProtocolSend); err != nil {
-		response.WriteJSON(w, response.Err(-2, err.Error()))
-		return
-	}
-	if hasInIP {
-		err = h.replaceForwardPorts(id, tunnelID, port, inIp)
-	} else if tunnelID != forward.TunnelID {
-		err = h.replaceForwardPorts(id, tunnelID, port, "")
-	} else {
-		err = h.replaceForwardPortsPreservingInIP(id, tunnelID, port, oldPorts)
-	}
-	if err != nil {
-		h.rollbackForwardMutation(forward, oldPorts)
-		response.WriteJSON(w, response.Err(-2, err.Error()))
-		return
-	}
-	updatedForward, err := h.getForwardRecord(id)
-	if err != nil {
-		h.rollbackForwardMutation(forward, oldPorts)
-		response.WriteJSON(w, response.Err(-2, err.Error()))
+	var (
+		updatedForward *forwardRecord
+		updateErrCode  int
+		updateErrMsg   string
+	)
+	func() {
+		h.forwardPortMu.Lock()
+		defer h.forwardPortMu.Unlock()
+
+		port := asInt(req["inPort"], 0)
+		if port <= 0 {
+			minPort := h.repo.GetMinForwardPort(id)
+			if minPort.Valid {
+				port = int(minPort.Int64)
+			}
+			if port <= 0 {
+				port = h.pickTunnelPort(tunnelID)
+			}
+		}
+		for _, nodeID := range fwdEntryNodes {
+			node, nodeErr := h.getNodeRecord(nodeID)
+			if nodeErr != nil {
+				continue
+			}
+			if err := validateRemoteNodePort(node, port); err != nil {
+				updateErrCode, updateErrMsg = -1, err.Error()
+				return
+			}
+			if err := validateLocalNodePort(node, port); err != nil {
+				updateErrCode, updateErrMsg = -1, err.Error()
+				return
+			}
+			if err := h.validateForwardPortAvailability(node, port, id); err != nil {
+				updateErrCode, updateErrMsg = -1, err.Error()
+				return
+			}
+		}
+
+		if err := h.repo.UpdateForward(id, name, tunnelID, remoteAddr, strategy, now, newSpeedID, maxConn, ipMaxConn, newIPSpeedID, proxyProtocol, proxyProtocolReceive, proxyProtocolSend); err != nil {
+			updateErrCode, updateErrMsg = -2, err.Error()
+			return
+		}
+		var replaceErr error
+		if hasInIP {
+			replaceErr = h.replaceForwardPorts(id, tunnelID, port, inIp)
+		} else if tunnelID != forward.TunnelID {
+			replaceErr = h.replaceForwardPorts(id, tunnelID, port, "")
+		} else {
+			replaceErr = h.replaceForwardPortsPreservingInIP(id, tunnelID, port, oldPorts)
+		}
+		if replaceErr != nil {
+			h.rollbackForwardMutation(forward, oldPorts)
+			updateErrCode, updateErrMsg = -2, replaceErr.Error()
+			return
+		}
+		uf, getErr := h.getForwardRecord(id)
+		if getErr != nil {
+			h.rollbackForwardMutation(forward, oldPorts)
+			updateErrCode, updateErrMsg = -2, getErr.Error()
+			return
+		}
+		updatedForward = uf
+	}()
+	if updateErrCode != 0 {
+		response.WriteJSON(w, response.Err(updateErrCode, updateErrMsg))
 		return
 	}
 	warnings := make([]string, 0)
@@ -385,9 +428,7 @@ func (h *Handler) forwardUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	warnings = append(warnings, syncWarnings...)
-	if name != forward.Name {
-		_ = h.repo.UpdateManagedInboundRelayName(id, name)
-	}
+	_ = h.repo.UpdateManagedInboundRelayName(id, name)
 
 	// Best-effort cleanup for old entry nodes after a successful tunnel switch.
 	// Avoid cleaning nodes that are still used by the updated forward.
@@ -850,65 +891,71 @@ func (h *Handler) forwardBatchChangeTunnel(w http.ResponseWriter, r *http.Reques
 			continue
 		}
 		oldNodeIDs := forwardPortNodeIDs(oldPorts)
-		port := h.repo.GetMinForwardPort(id)
-		if err := h.repo.UpdateForwardTunnel(id, req.TargetTunnelID, time.Now().UnixMilli()); err != nil {
-			fail++
-			failures = appendBatchFailure(failures, id, forward.Name, err)
-			continue
-		}
-		p := 0
-		if port.Valid {
-			p = int(port.Int64)
-		}
-		if p <= 0 {
-			p = h.pickTunnelPort(req.TargetTunnelID)
-		}
-		bctEntryNodes, _ := h.tunnelEntryNodeIDs(req.TargetTunnelID)
-		newNodeIDs := uniqueInt64s(bctEntryNodes)
-		removedNodeIDs := diffInt64s(oldNodeIDs, newNodeIDs)
-		keptNodeIDs := diffInt64s(oldNodeIDs, removedNodeIDs)
-		portRangeOk := true
-		var portRangeErr error
-		for _, nid := range bctEntryNodes {
-			nd, ndErr := h.getNodeRecord(nid)
-			if ndErr != nil {
-				portRangeErr = ndErr
-				portRangeOk = false
-				break
+		var (
+			removedNodeIDs []int64
+			keptNodeIDs    []int64
+			updatedForward *forwardRecord
+			switchErr      error
+		)
+		func() {
+			h.forwardPortMu.Lock()
+			defer h.forwardPortMu.Unlock()
+
+			port := h.repo.GetMinForwardPort(id)
+			if err := h.repo.UpdateForwardTunnel(id, req.TargetTunnelID, time.Now().UnixMilli()); err != nil {
+				switchErr = err
+				return
 			}
-			if validateErr := validateRemoteNodePort(nd, p); validateErr != nil {
-				portRangeOk = false
-				portRangeErr = validateErr
-				break
+			p := 0
+			if port.Valid {
+				p = int(port.Int64)
 			}
-			if validateErr := validateLocalNodePort(nd, p); validateErr != nil {
-				portRangeOk = false
-				portRangeErr = validateErr
-				break
+			if p <= 0 {
+				p = h.pickTunnelPort(req.TargetTunnelID)
 			}
-			if validateErr := h.validateForwardPortAvailability(nd, p, id); validateErr != nil {
-				portRangeOk = false
-				portRangeErr = validateErr
-				break
+			bctEntryNodes, _ := h.tunnelEntryNodeIDs(req.TargetTunnelID)
+			newNodeIDs := uniqueInt64s(bctEntryNodes)
+			removedNodeIDs = diffInt64s(oldNodeIDs, newNodeIDs)
+			keptNodeIDs = diffInt64s(oldNodeIDs, removedNodeIDs)
+			for _, nid := range bctEntryNodes {
+				nd, ndErr := h.getNodeRecord(nid)
+				if ndErr != nil {
+					switchErr = ndErr
+					h.rollbackForwardMutation(forward, oldPorts)
+					return
+				}
+				if validateErr := validateRemoteNodePort(nd, p); validateErr != nil {
+					switchErr = validateErr
+					h.rollbackForwardMutation(forward, oldPorts)
+					return
+				}
+				if validateErr := validateLocalNodePort(nd, p); validateErr != nil {
+					switchErr = validateErr
+					h.rollbackForwardMutation(forward, oldPorts)
+					return
+				}
+				if validateErr := h.validateForwardPortAvailability(nd, p, id); validateErr != nil {
+					switchErr = validateErr
+					h.rollbackForwardMutation(forward, oldPorts)
+					return
+				}
 			}
-		}
-		if !portRangeOk {
+			if err := h.replaceForwardPorts(id, req.TargetTunnelID, p, ""); err != nil {
+				h.rollbackForwardMutation(forward, oldPorts)
+				switchErr = err
+				return
+			}
+			uf, fetchErr := h.getForwardRecord(id)
+			if fetchErr != nil {
+				h.rollbackForwardMutation(forward, oldPorts)
+				switchErr = fetchErr
+				return
+			}
+			updatedForward = uf
+		}()
+		if switchErr != nil {
 			fail++
-			failures = appendBatchFailure(failures, id, forward.Name, portRangeErr)
-			h.rollbackForwardMutation(forward, oldPorts)
-			continue
-		}
-		if err := h.replaceForwardPorts(id, req.TargetTunnelID, p, ""); err != nil {
-			h.rollbackForwardMutation(forward, oldPorts)
-			fail++
-			failures = appendBatchFailure(failures, id, forward.Name, err)
-			continue
-		}
-		updatedForward, fetchErr := h.getForwardRecord(id)
-		if fetchErr != nil {
-			h.rollbackForwardMutation(forward, oldPorts)
-			fail++
-			failures = appendBatchFailure(failures, id, forward.Name, fetchErr)
+			failures = appendBatchFailure(failures, id, forward.Name, switchErr)
 			continue
 		}
 		if len(keptNodeIDs) > 0 {

@@ -30,6 +30,7 @@ import type {
   SpeedLimitMutationPayload,
   UpdatePasswordPayload,
   BackupImportPayload,
+  BackupImportResult,
   NodeMetricApiItem,
   TunnelMetricApiItem,
   ServiceMonitorApiItem,
@@ -406,11 +407,11 @@ export const userTunnel = () =>
 
 // 转发CRUD操作 - 全部使用POST请求
 export const createForward = (data: ForwardMutationPayload) =>
-  Network.post("/forward/create", data);
+  Network.post("/forward/create", data, { timeout: 300 * 1000 });
 export const getForwardList = () =>
   Network.post<ForwardApiItem[]>("/forward/list");
 export const updateForward = (data: ForwardMutationPayload) =>
-  Network.post("/forward/update", data);
+  Network.post("/forward/update", data, { timeout: 300 * 1000 });
 export const deleteForward = (id: number) =>
   Network.post("/forward/delete", { id });
 export const forceDeleteForward = (id: number) =>
@@ -495,9 +496,9 @@ export const runSystemUpgrade = (
 
 export const exportBackupData = () => Network.post("/backup/export");
 export const importBackupData = (data: BackupImportPayload) =>
-  Network.post("/backup/import", data);
+  Network.post<BackupImportResult>("/backup/import", data);
 export const restoreBackupData = (data: BackupImportPayload) =>
-  Network.post("/backup/restore", data);
+  Network.post<BackupImportResult>("/backup/restore", data);
 
 /** Backups uploaded to a private GitHub Gist (see gist_backup.go). */
 export interface GistBackupStatus {
@@ -685,7 +686,7 @@ export const exportBackup = async (types: string[] = []) => {
 };
 
 export const importBackup = (data: BackupImportPayload) =>
-  Network.post("/backup/import", data);
+  Network.post<BackupImportResult>("/backup/import", data);
 
 export interface AnnouncementData {
   content: string;
@@ -1394,7 +1395,10 @@ export const createInboundRelay = (data: {
   inPort?: number;
   name?: string;
   shareHost?: string;
-}) => Network.post<{ id: number }>("/inbound/relay/create", data);
+}) =>
+  Network.post<{ id: number }>("/inbound/relay/create", data, {
+    timeout: 300 * 1000,
+  });
 /** Renames a relay and changes its share host; the forward is untouched. */
 export const updateInboundRelay = (data: {
   id: number;

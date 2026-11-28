@@ -82,10 +82,17 @@ import {
 import { buildForwardOrder, FORWARD_ORDER_KEY } from "@/pages/forward/order";
 import { PageLoadingState } from "@/components/page-state";
 import {
+  invalidatePageCache,
   markPageCached,
   pageCached,
   useCachedState,
 } from "@/hooks/use-cached-state";
+import {
+  FORWARD_CREATE_DROP_NOTICE,
+  FORWARD_UPDATE_DROP_NOTICE,
+  forwardCreatedDespiteDrop,
+  forwardUpdatedDespiteDrop,
+} from "@/pages/forward/save-recovery";
 // import { useMobileBreakpoint } from "@/hooks/useMobileBreakpoint";
 import { saveOrder } from "@/utils/order-storage";
 import { JwtUtil } from "@/utils/jwt";
@@ -281,6 +288,7 @@ export default function ForwardPage({
   const [diagnosisModalOpen, setDiagnosisModalOpen] = useState(false);
   const [isEdit, setIsEdit] = useState(false);
   const [submitLoading, setSubmitLoading] = useState(false);
+  const submitRef = useRef(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [resetFlowLoading, setResetFlowLoading] = useState(false);
   const [diagnosisLoading, setDiagnosisLoading] = useState(false);
@@ -1312,8 +1320,16 @@ export default function ForwardPage({
 
   // 提交表单
   const handleSubmit = async () => {
+    if (submitRef.current) return;
     if (!validateForm()) return;
 
+    const prevMaxId = forwards.reduce((max, item) => Math.max(max, item.id), 0);
+    const prevUpdated =
+      isEdit && form.id
+        ? forwards.find((item) => item.id === form.id)?.updatedTime
+        : undefined;
+
+    submitRef.current = true;
     setSubmitLoading(true);
     try {
       const processedRemoteAddr = form.remoteAddr
@@ -1369,6 +1385,7 @@ export default function ForwardPage({
         res = await createForward(createData);
       }
       if (res.code === 0) {
+        invalidatePageCache("forward", "admin-overview");
         const warningItems = Array.isArray((res as any).data?.warnings)
           ? (res as any).data.warnings
               .map((item: unknown) =>
@@ -1399,11 +1416,31 @@ export default function ForwardPage({
         setModalOpen(false);
         await refreshForwardList(false);
       } else {
-        toast.error(res.msg || "操作失败");
+        const recovered = isEdit
+          ? await forwardUpdatedDespiteDrop(res, form.id, prevUpdated)
+          : await forwardCreatedDespiteDrop(res, prevMaxId, {
+              tunnelId: form.tunnelId!,
+              name: form.name,
+              remoteAddr: processedRemoteAddr,
+              inPort: form.inPort,
+            });
+
+        if (recovered) {
+          invalidatePageCache("forward", "admin-overview");
+          toast.success(
+            isEdit ? FORWARD_UPDATE_DROP_NOTICE : FORWARD_CREATE_DROP_NOTICE,
+            { duration: 6000 },
+          );
+          setModalOpen(false);
+          await refreshForwardList(false);
+        } else {
+          toast.error(res.msg || "操作失败");
+        }
       }
     } catch {
       toast.error("操作失败");
     } finally {
+      submitRef.current = false;
       setSubmitLoading(false);
     }
   };

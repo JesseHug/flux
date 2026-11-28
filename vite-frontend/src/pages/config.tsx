@@ -3,6 +3,7 @@ import type {
   SystemUpgradeReleaseApiItem,
   SystemUpgradeVersionApiData,
 } from "@/api/types";
+import type { BackupImportResult } from "@/api/types";
 
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
@@ -310,6 +311,38 @@ const BACKUP_TYPE_OPTIONS = [
   { value: "configs", label: "系统配置" },
   { value: "inbounds", label: "内核与入站" },
 ] as const;
+
+const BACKUP_IMPORT_RESULT_KEYS: Record<
+  (typeof BACKUP_TYPE_OPTIONS)[number]["value"],
+  keyof BackupImportResult
+> = {
+  users: "usersImported",
+  nodes: "nodesImported",
+  tunnels: "tunnelsImported",
+  forwards: "forwardsImported",
+  userTunnels: "userTunnelsImported",
+  speedLimits: "speedLimitsImported",
+  tunnelGroups: "tunnelGroupsImported",
+  userGroups: "userGroupsImported",
+  permissions: "permissionsImported",
+  configs: "configsImported",
+  inbounds: "inboundsImported",
+};
+
+function formatBackupImportSummary(result?: BackupImportResult | null): string {
+  if (!result) return "导入成功";
+  const parts = BACKUP_TYPE_OPTIONS.flatMap((option) => {
+    const count = result[BACKUP_IMPORT_RESULT_KEYS[option.value]];
+
+    return typeof count === "number" && count > 0
+      ? [`${option.label} ${count}`]
+      : [];
+  });
+
+  return parts.length > 0
+    ? `导入成功：${parts.join("、")}`
+    : "导入成功：无新增或变更数据";
+}
 
 const BACKUP_TYPE_VALUES = BACKUP_TYPE_OPTIONS.map((option) => option.value);
 
@@ -1457,7 +1490,7 @@ export default function ConfigPage() {
       });
 
       if (response.code === 0) {
-        toast.success(`导入成功: ${JSON.stringify(response.data)}`);
+        toast.success(formatBackupImportSummary(response.data));
         setImportTypes([]);
         setImportFileName("");
       } else {

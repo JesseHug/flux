@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -11,6 +12,8 @@ import (
 	"syscall"
 	"time"
 )
+
+var errProcessStopped = errors.New("process stopped")
 
 const (
 	logRingSize    = 200
@@ -136,12 +139,21 @@ func (p *process) runOnce() error {
 	cmd.Stdout = pw
 	cmd.Stderr = pw
 
+	p.mu.Lock()
+	select {
+	case <-p.stopCh:
+		p.mu.Unlock()
+		pw.Close()
+		pr.Close()
+		return errProcessStopped
+	default:
+	}
 	if err := cmd.Start(); err != nil {
+		p.mu.Unlock()
 		pw.Close()
 		pr.Close()
 		return err
 	}
-	p.mu.Lock()
 	p.cmd = cmd
 	p.running = true
 	p.pid = cmd.Process.Pid
@@ -177,8 +189,13 @@ func (p *process) runOnce() error {
 // stop terminates the process group and waits for the supervisor to exit.
 func (p *process) stop() {
 	p.stopOnce.Do(func() {
+		p.mu.Lock()
 		close(p.stopCh)
-		p.signal(syscall.SIGTERM)
+		cmd := p.cmd
+		p.mu.Unlock()
+		if cmd != nil && cmd.Process != nil {
+			signalGroup(cmd.Process.Pid, syscall.SIGTERM)
+		}
 		select {
 		case <-p.done:
 			return

@@ -531,3 +531,86 @@ func TestAlterPostgresColumnToBigIntIfNeededValidatesNames(t *testing.T) {
 		t.Fatalf("expected empty name error, got %v", err)
 	}
 }
+
+func TestMigrateSchemaVersion7ConvergesManagedRelayForwardNames(t *testing.T) {
+	db, err := gorm.Open(gsqlite.Open(":memory:"), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	t.Cleanup(func() {
+		sqlDB, _ := db.DB()
+		if sqlDB != nil {
+			_ = sqlDB.Close()
+		}
+	})
+
+	if err := db.AutoMigrate(&model.SchemaVersion{}, &model.Forward{}, &model.NodeInboundRelay{}); err != nil {
+		t.Fatalf("automigrate: %v", err)
+	}
+	if err := db.Exec(`INSERT INTO schema_version(version) VALUES(?)`, 6).Error; err != nil {
+		t.Fatalf("seed schema_version: %v", err)
+	}
+	if err := db.Exec(`INSERT INTO forward(id, user_id, user_name, name, tunnel_id, remote_addr, strategy, created_time, updated_time, status, inx) VALUES(10, 1, 'admin', 'Old Forward Name', 1, '1.1.1.1:443', 'fifo', 100, 100, 1, 1)`).Error; err != nil {
+		t.Fatalf("seed forward: %v", err)
+	}
+	if err := db.Exec(`INSERT INTO node_inbound_relay(id, inbound_id, forward_id, name, share_host, managed, created_time) VALUES(1, 2, 10, 'Renamed Relay', '', 1, 100)`).Error; err != nil {
+		t.Fatalf("seed managed relay: %v", err)
+	}
+
+	originalIDRepair := ensurePostgresIDDefaultsFn
+	ensurePostgresIDDefaultsFn = func(db *gorm.DB) error { return nil }
+	t.Cleanup(func() { ensurePostgresIDDefaultsFn = originalIDRepair })
+
+	if err := migrateSchema(db); err != nil {
+		t.Fatalf("migrateSchema failed: %v", err)
+	}
+
+	var forwardName string
+	if err := db.Raw(`SELECT name FROM forward WHERE id = 10`).Scan(&forwardName).Error; err != nil {
+		t.Fatalf("query forward name: %v", err)
+	}
+	if forwardName != "Renamed Relay" {
+		t.Fatalf("expected forward name %q, got %q", "Renamed Relay", forwardName)
+	}
+	if ver := getSchemaVersion(db); ver != currentSchemaVersion {
+		t.Fatalf("expected schema version %d, got %d", currentSchemaVersion, ver)
+	}
+}
+
+func TestMigrateSchemaVersion7ErrorPropagation(t *testing.T) {
+	db, err := gorm.Open(gsqlite.Open(":memory:"), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	t.Cleanup(func() {
+		sqlDB, _ := db.DB()
+		if sqlDB != nil {
+			_ = sqlDB.Close()
+		}
+	})
+
+	if err := db.Exec(`CREATE TABLE schema_version (version INTEGER NOT NULL DEFAULT 0)`).Error; err != nil {
+		t.Fatalf("create schema_version: %v", err)
+	}
+	if err := db.Exec(`INSERT INTO schema_version(version) VALUES(?)`, 6).Error; err != nil {
+		t.Fatalf("seed schema_version: %v", err)
+	}
+
+	originalIDRepair := ensurePostgresIDDefaultsFn
+	ensurePostgresIDDefaultsFn = func(db *gorm.DB) error { return nil }
+	t.Cleanup(func() { ensurePostgresIDDefaultsFn = originalIDRepair })
+
+	wantErr := errors.New("managed relay name migration failed")
+	originalMigrate := migrateManagedRelayForwardNamesFn
+	migrateManagedRelayForwardNamesFn = func(db *gorm.DB) error { return wantErr }
+	t.Cleanup(func() { migrateManagedRelayForwardNamesFn = originalMigrate })
+
+	err = migrateSchema(db)
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("expected error %v, got %v", wantErr, err)
+	}
+}

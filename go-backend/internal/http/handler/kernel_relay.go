@@ -318,43 +318,64 @@ func (h *Handler) createRelayForward(userID int64, name string, tunnel *tunnelRe
 			return 0, err
 		}
 	}
-	port := inPort
-	if port <= 0 {
-		port = h.pickTunnelPort(tunnel.ID)
-	}
-	if port <= 0 || port > 65535 {
-		return 0, errors.New("没有可用的入口端口")
-	}
-	for _, nodeID := range entryNodes {
-		node, nodeErr := h.getNodeRecord(nodeID)
-		if nodeErr != nil {
-			continue
-		}
-		if err := validateRemoteNodePort(node, port); err != nil {
-			return 0, err
-		}
-		if err := validateLocalNodePort(node, port); err != nil {
-			return 0, err
-		}
-		if err := h.validateForwardPortAvailability(node, port, 0); err != nil {
-			return 0, err
-		}
-	}
+	var (
+		forwardID int64
+		created   *forwardRecord
+		allocErr  error
+	)
+	func() {
+		h.forwardPortMu.Lock()
+		defer h.forwardPortMu.Unlock()
 
-	now := time.Now().UnixMilli()
-	userName := h.repo.GetUsernameByID(userID)
-	if userName == "" {
-		userName = "admin"
-	}
-	forwardID, err := h.repo.CreateForwardTx(userID, userName, name, tunnel.ID, remoteAddr, "fifo", now,
-		h.repo.NextIndex("forward"), entryNodes, port, "", nil, 0, 0, nil, 0, 0, proxyProtocolSend)
-	if err != nil {
-		return 0, err
-	}
-	created, err := h.getForwardRecord(forwardID)
-	if err != nil {
-		_ = h.deleteForwardByID(forwardID)
-		return 0, err
+		port := inPort
+		if port <= 0 {
+			port = h.pickTunnelPort(tunnel.ID)
+		}
+		if port <= 0 || port > 65535 {
+			allocErr = errors.New("没有可用的入口端口")
+			return
+		}
+		for _, nodeID := range entryNodes {
+			node, nodeErr := h.getNodeRecord(nodeID)
+			if nodeErr != nil {
+				continue
+			}
+			if err := validateRemoteNodePort(node, port); err != nil {
+				allocErr = err
+				return
+			}
+			if err := validateLocalNodePort(node, port); err != nil {
+				allocErr = err
+				return
+			}
+			if err := h.validateForwardPortAvailability(node, port, 0); err != nil {
+				allocErr = err
+				return
+			}
+		}
+
+		now := time.Now().UnixMilli()
+		userName := h.repo.GetUsernameByID(userID)
+		if userName == "" {
+			userName = "admin"
+		}
+		id, txErr := h.repo.CreateForwardTx(userID, userName, name, tunnel.ID, remoteAddr, "fifo", now,
+			h.repo.NextIndex("forward"), entryNodes, port, "", nil, 0, 0, nil, 0, 0, proxyProtocolSend)
+		if txErr != nil {
+			allocErr = txErr
+			return
+		}
+		rec, getErr := h.getForwardRecord(id)
+		if getErr != nil {
+			_ = h.deleteForwardByID(id)
+			allocErr = getErr
+			return
+		}
+		forwardID = id
+		created = rec
+	}()
+	if allocErr != nil {
+		return 0, allocErr
 	}
 	if isNftTunnel {
 		if err := h.reconcileNftablesNodeByRequest(entryNodes[0]); err != nil {
