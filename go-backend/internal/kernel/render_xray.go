@@ -112,6 +112,7 @@ func xrayInbound(in Inbound) (obj, error) {
 		"sniffing": obj{
 			"enabled":      true,
 			"destOverride": []string{"http", "tls", "quic"},
+			"routeOnly":    true,
 		},
 	}
 	if in.Protocol == ProtocolWireGuard {
@@ -259,11 +260,19 @@ func xrayRealityFallback(in Inbound) (obj, []interface{}, error) {
 	if len(names) == 0 && sec.SNI != "" {
 		names = []string{sec.SNI}
 	}
+	exactNames := make([]string, 0, len(names))
+	for _, n := range names {
+		if strings.Contains(n, ":") {
+			exactNames = append(exactNames, n)
+		} else {
+			exactNames = append(exactNames, "full:"+n)
+		}
+	}
 	rules := []interface{}{
 		obj{
 			"type":        "field",
 			"inboundTag":  []string{fallbackTag},
-			"domain":      names,
+			"domain":      exactNames,
 			"outboundTag": "direct",
 		},
 		obj{

@@ -19,7 +19,8 @@
           "tls",
           "quic"
         ],
-        "enabled": true
+        "enabled": true,
+        "routeOnly": true
       },
       "streamSettings": {
         "network": "tcp",
@@ -55,7 +56,8 @@
           "tls",
           "quic"
         ],
-        "enabled": true
+        "enabled": true,
+        "routeOnly": true
       },
       "tag": "in-2"
     },
@@ -76,7 +78,8 @@
           "tls",
           "quic"
         ],
-        "enabled": true
+        "enabled": true,
+        "routeOnly": true
       },
       "streamSettings": {
         "network": "ws",
@@ -114,7 +117,8 @@
           "tls",
           "quic"
         ],
-        "enabled": true
+        "enabled": true,
+        "routeOnly": true
       },
       "streamSettings": {
         "grpcSettings": {
@@ -164,7 +168,8 @@
           "tls",
           "quic"
         ],
-        "enabled": false
+        "enabled": false,
+        "routeOnly": true
       },
       "streamSettings": {
         "network": "xhttp",

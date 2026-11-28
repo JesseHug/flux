@@ -259,6 +259,7 @@ export interface Preset {
   vlessEnc?: boolean;
   needsDomain?: boolean;
   certMode?: string;
+  alpn?: string;
   cdnDefault?: boolean;
   defaultPort?: number;
 }
@@ -302,6 +303,7 @@ export const PRESETS: Preset[] = [
     security: "tls",
     needsDomain: true,
     certMode: "self",
+    alpn: "http/1.1",
     cdnDefault: true,
     defaultPort: 443,
   },
@@ -329,6 +331,7 @@ export const PRESETS: Preset[] = [
     security: "tls",
     needsDomain: true,
     certMode: "self",
+    alpn: "h2",
     cdnDefault: true,
     defaultPort: 443,
   },
@@ -357,6 +360,7 @@ export const PRESETS: Preset[] = [
     transport: "ws",
     security: "tls",
     needsDomain: true,
+    alpn: "http/1.1",
   },
   {
     key: "hysteria2",
@@ -585,6 +589,7 @@ export function applyPreset(
     flowVision: Boolean(preset.vision),
     vlessEnc: Boolean(preset.vlessEnc),
     sni,
+    alpn: preset.alpn ?? "",
     certMode:
       preset.certMode ?? (form.certMode === "acme" ? "self" : form.certMode),
     port: preset.defaultPort ? String(preset.defaultPort) : form.port,

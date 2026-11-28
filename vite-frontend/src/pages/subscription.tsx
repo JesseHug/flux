@@ -8,6 +8,7 @@ import type {
   SubTemplateSlot,
   SubPreviewItem,
   SubRuleGroup,
+  SubscriptionBatchAction,
   SubscriptionDraft,
   SubscriptionItem,
 } from "@/api";
@@ -19,9 +20,13 @@ import {
   ArrowDown,
   ArrowUp,
   Copy,
+  CopyPlus,
+  Folder,
   GripVertical,
   LayoutTemplate,
   QrCode,
+  Search,
+  Tag,
   X,
 } from "lucide-react";
 import {
@@ -42,6 +47,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 
 import {
+  batchSubscriptions,
   deleteSubscription,
   getInboundList,
   getNodeGroups,
@@ -73,7 +79,6 @@ import { useVisiblePolling } from "@/hooks/use-visible-polling";
 import { QrImage, copyText, panelOrigin } from "@/pages/inbound/share";
 import { Button } from "@/shadcn-bridge/heroui/button";
 import { Checkbox } from "@/shadcn-bridge/heroui/checkbox";
-import { Chip } from "@/shadcn-bridge/heroui/chip";
 import { Input } from "@/shadcn-bridge/heroui/input";
 import { SubTrafficStats } from "@/components/lazy-charts";
 import {
@@ -83,7 +88,6 @@ import {
   ModalFooter,
   ModalHeader,
 } from "@/shadcn-bridge/heroui/modal";
-import { Switch } from "@/shadcn-bridge/heroui/switch";
 import { formatTraffic } from "@/utils/traffic";
 import { SubClientGrid } from "@/pages/subscription/client-grid";
 import {
@@ -105,6 +109,21 @@ import {
   groupDraftFrom,
   groupSourceText,
 } from "@/pages/subscription/node-groups";
+import {
+  SubBatchBar,
+  SubFilterBar,
+  SubGroupSection,
+  SubRowItem,
+  SubSummaryStrip,
+  SubUsageBar,
+  TagEditorInput,
+  isExpiringSoon,
+  isSubIssue,
+  usagePercent,
+  type SubSortBy,
+  type SubStatusFilter,
+  type SubViewMode,
+} from "@/pages/subscription/sub-list-kit";
 
 const modalBase = "!w-[calc(100%-32px)] !mx-auto sm:!w-full overflow-hidden";
 
@@ -165,23 +184,6 @@ function expiryLabel(ms: number): string {
   return `${toDateInput(ms)} 到期 · 剩 ${days} 天`;
 }
 
-/** How much of its traffic limit a subscription has used. */
-function UsageBar({ s, track }: { s: SubscriptionItem; track: string }) {
-  const used = s.uploadBytes + s.downloadBytes;
-  const pct = s.trafficLimit ? Math.min(100, (used / s.trafficLimit) * 100) : 0;
-  const tone =
-    pct >= 100 ? "bg-danger" : pct >= 90 ? "bg-warning" : "bg-foreground";
-
-  return (
-    <div className={`h-[3px] overflow-hidden rounded-full ${track}`}>
-      <div
-        className={`h-full rounded-full ${tone}`}
-        style={{ width: `${Math.max(2, pct)}%` }}
-      />
-    </div>
-  );
-}
-
 type EditorPage = "basic" | "nodes" | "rules" | "preview";
 
 type ChainRole = "" | "landing" | "relay";
@@ -230,6 +232,9 @@ function draftFrom(
       expire: "",
       enabled: true,
       remark: "",
+      pinned: false,
+      group: "",
+      tags: [],
       trafficLimit: 0,
       limitGB: "",
       resetDay: 0,
@@ -251,9 +256,44 @@ function draftFrom(
     expire: toDateInput(s.expireTime),
     enabled: s.enabled,
     remark: s.remark,
+    pinned: Boolean(s.pinned),
+    group: s.group ?? "",
+    tags: s.tags ?? [],
     trafficLimit: s.trafficLimit,
     limitGB: gbText(s.trafficLimit),
     resetDay: s.resetDay,
+  };
+}
+
+function draftForGroup(
+  groupId: number,
+  sources: RemoteSourceItem[] = [],
+): Draft {
+  return {
+    ...draftFrom(undefined, sources),
+    groupIds: [groupId],
+  };
+}
+
+function draftForSubGroup(
+  group: string,
+  sources: RemoteSourceItem[] = [],
+): Draft {
+  return {
+    ...draftFrom(undefined, sources),
+    group,
+  };
+}
+
+function cloneDraftFrom(s: SubscriptionItem): Draft {
+  const base = draftFrom(s);
+
+  return {
+    ...base,
+    id: undefined,
+    name: `${s.name} (副本)`,
+    pinned: false,
+    enabled: true,
   };
 }
 
@@ -339,6 +379,8 @@ function Editor({
   sources,
   ruleGroups,
   templates,
+  groupSuggestions,
+  tagSuggestions,
   saving,
   onSave,
   onClose,
@@ -349,6 +391,8 @@ function Editor({
   sources: RemoteSourceItem[];
   ruleGroups: SubRuleGroup[];
   templates: SubTemplate[];
+  groupSuggestions: string[];
+  tagSuggestions: string[];
   saving: boolean;
   onSave: () => void;
   onClose: () => void;
@@ -360,6 +404,7 @@ function Editor({
   const [chainNodes, setChainNodes] = useState<SubPreviewItem[] | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [page, setPage] = useState<EditorPage>("basic");
+  const [groupSearch, setGroupSearch] = useState("");
   const previewSensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, {
@@ -663,6 +708,54 @@ function Editor({
               variant="bordered"
               onChange={(e) => set({ remark: e.target.value })}
             />
+            <div className="space-y-1.5">
+              <Input
+                label="订阅分组"
+                maxLength={50}
+                placeholder="如：自用、拼车、家庭（留空归入未分组）"
+                value={draft.group ?? ""}
+                variant="bordered"
+                onChange={(e) => set({ group: e.target.value })}
+              />
+              {groupSuggestions.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {groupSuggestions.map((g) => {
+                    const active = (draft.group ?? "").trim() === g;
+
+                    return (
+                      <button
+                        key={g}
+                        className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-xs transition-colors ${
+                          active
+                            ? "border-foreground bg-foreground text-background"
+                            : "border-divider bg-default-50 text-default-600 hover:bg-default-100"
+                        }`}
+                        type="button"
+                        onClick={() => set({ group: active ? "" : g })}
+                      >
+                        <Folder className="h-3 w-3 opacity-70" />
+                        {g}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium text-foreground">分类标签</p>
+              <TagEditorInput
+                suggestions={tagSuggestions}
+                value={draft.tags ?? []}
+                onChange={(tags) => set({ tags })}
+              />
+            </div>
+            <ToggleRow
+              hint="置顶后在订阅列表最上方优先展示，适合自用或常用订阅"
+              id="sub-pinned"
+              label="置顶此订阅"
+              value={Boolean(draft.pinned)}
+              onChange={(pinned) => set({ pinned })}
+            />
             <ToggleRow
               hint="在节点列表最前面加两个占位节点，名字显示到期日期和剩余流量，给不显示订阅信息的客户端看；它们连不上，不要选。停用、到期或流量用完后，订阅只返回一个写明原因的占位节点（不受这个开关影响）"
               id="sub-info-nodes"
@@ -735,30 +828,73 @@ function Editor({
                   还没有节点组，先在订阅页上方切到「节点组」新建一个
                 </p>
               ) : (
-                groups.some((g) => !draft.groupIds.includes(g.id)) && (
-                  <div className="space-y-1">
-                    <p className="text-xs text-default-500">
-                      {pickedGroups.length ? "再加入" : "选择节点组"}
-                    </p>
-                    {groups
-                      .filter((g) => !draft.groupIds.includes(g.id))
-                      .map((g) => (
-                        <Checkbox
-                          key={g.id}
-                          className="w-full"
-                          isSelected={false}
-                          onValueChange={() =>
-                            setGroupIds([...draft.groupIds, g.id])
-                          }
-                        >
-                          <span className="text-sm">{g.name}</span>
-                          <span className="ml-1 text-xs text-default-400">
-                            {g.nodeCount} 个节点 · {groupSourceText(g)}
-                          </span>
-                        </Checkbox>
-                      ))}
-                  </div>
-                )
+                (() => {
+                  const unselected = groups.filter(
+                    (g) => !draft.groupIds.includes(g.id),
+                  );
+
+                  if (unselected.length === 0) return null;
+                  const gq = groupSearch.trim().toLowerCase();
+                  const visible = gq
+                    ? unselected.filter((g) =>
+                        g.name.toLowerCase().includes(gq),
+                      )
+                    : unselected;
+
+                  return (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs text-default-500">
+                          {pickedGroups.length ? "再加入" : "选择节点组"}
+                        </p>
+                        {unselected.length > 4 && (
+                          <label className="flex h-7 w-44 items-center gap-1.5 rounded-md border border-divider bg-background px-2 text-xs focus-within:border-ring">
+                            <Search className="h-3.5 w-3.5 shrink-0 text-default-400" />
+                            <input
+                              className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-default-400"
+                              placeholder="搜索节点组"
+                              type="text"
+                              value={groupSearch}
+                              onChange={(e) => setGroupSearch(e.target.value)}
+                            />
+                            {groupSearch && (
+                              <button
+                                className="text-default-400 hover:text-foreground"
+                                type="button"
+                                onClick={() => setGroupSearch("")}
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            )}
+                          </label>
+                        )}
+                      </div>
+                      <div className="max-h-60 space-y-1 overflow-y-auto pr-1">
+                        {visible.length === 0 ? (
+                          <p className="py-2 text-xs text-default-400">
+                            没有匹配的节点组
+                          </p>
+                        ) : (
+                          visible.map((g) => (
+                            <Checkbox
+                              key={g.id}
+                              className="w-full"
+                              isSelected={false}
+                              onValueChange={() =>
+                                setGroupIds([...draft.groupIds, g.id])
+                              }
+                            >
+                              <span className="text-sm">{g.name}</span>
+                              <span className="ml-1 text-xs text-default-400">
+                                {g.nodeCount} 个节点 · {groupSourceText(g)}
+                              </span>
+                            </Checkbox>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()
               )}
               {pickedGroups.length > 1 && (
                 <p className="text-xs text-default-500">
@@ -1340,6 +1476,26 @@ function Editor({
 }
 
 const PAGE = "subscription";
+const VIEW_KEY = "flux_sub_view";
+const COLLAPSED_KEY = "flux_sub_collapsed";
+
+function readViewMode(): SubViewMode {
+  try {
+    return localStorage.getItem(VIEW_KEY) === "flat" ? "flat" : "grouped";
+  } catch {
+    return "grouped";
+  }
+}
+
+function readCollapsed(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(COLLAPSED_KEY);
+
+    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
 
 export default function SubscriptionPage() {
   // A revisit shows the last data at once and reloads in the background.
@@ -1369,6 +1525,21 @@ export default function SubscriptionPage() {
   const [groupDraft, setGroupDraft] = useState<NodeGroupDraft | null>(null);
   const [tab, setTab] = useState<"subs" | "groups">("subs");
   const [query, setQuery] = useState("");
+  const [viewMode, setViewModeState] = useState<SubViewMode>(readViewMode);
+  const [collapsed, setCollapsedState] =
+    useState<Record<string, boolean>>(readCollapsed);
+  const [statusFilter, setStatusFilter] = useState<SubStatusFilter>("all");
+  const [groupFilter, setGroupFilter] = useState<number>(0);
+  const [tagFilter, setTagFilter] = useState<string>("");
+  const [sortBy, setSortBy] = useState<SubSortBy>("custom");
+  const [batchMode, setBatchMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchGroupModal, setBatchGroupModal] = useState(false);
+  const [batchGroupInput, setBatchGroupInput] = useState("");
+  const [batchTagModal, setBatchTagModal] = useState(false);
+  const [batchTagInput, setBatchTagInput] = useState<string[]>([]);
+  const [pinningId, setPinningId] = useState<number | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [detailId, setDetailId] = useState<number | null>(null);
@@ -1376,6 +1547,34 @@ export default function SubscriptionPage() {
   const [detailTab, setDetailTab] = useState<"import" | "traffic">("import");
   // The subscription whose QR code is open in the detail dialog.
   const [qrFor, setQrFor] = useState<number | null>(null);
+
+  const listSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
+  );
+
+  const setViewMode = (next: SubViewMode) => {
+    setViewModeState(next);
+    try {
+      localStorage.setItem(VIEW_KEY, next);
+    } catch {}
+  };
+
+  const updateCollapsed = (
+    updater: (prev: Record<string, boolean>) => Record<string, boolean>,
+  ) => {
+    setCollapsedState((prev) => {
+      const next = updater(prev);
+
+      try {
+        localStorage.setItem(COLLAPSED_KEY, JSON.stringify(next));
+      } catch {}
+
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!detail) setDetailTab("import");
@@ -1514,16 +1713,77 @@ export default function SubscriptionPage() {
     }
   };
 
-  /** Swaps two subscriptions by id, so it works on a search-filtered list too. */
-  const moveSub = async (a: number, b: number) => {
-    const next = [...subs];
-    const i = next.findIndex((s) => s.id === a);
-    const j = next.findIndex((s) => s.id === b);
+  const togglePin = async (s: SubscriptionItem) => {
+    setPinningId(s.id);
+    const nextPinned = !s.pinned;
 
-    if (i < 0 || j < 0) return;
-    [next[i], next[j]] = [next[j], next[i]];
+    setSubs((items) =>
+      items.map((x) => (x.id === s.id ? { ...x, pinned: nextPinned } : x)),
+    );
+    try {
+      const res = await batchSubscriptions({
+        ids: [s.id],
+        action: nextPinned ? "pin" : "unpin",
+      });
+
+      if (res.code !== 0) {
+        toast.error(res.msg || "操作失败");
+        await load();
+      } else {
+        toast.success(nextPinned ? "已置顶" : "已取消置顶");
+      }
+    } finally {
+      setPinningId(null);
+    }
+  };
+
+  const runBatch = async (
+    action: SubscriptionBatchAction,
+    days?: number,
+    tags?: string[],
+    group?: string,
+  ) => {
+    const ids = Array.from(selectedIds);
+
+    if (ids.length === 0) return;
+    setBatchBusy(true);
+    try {
+      const res = await batchSubscriptions({ ids, action, days, tags, group });
+
+      if (res.code !== 0) {
+        toast.error(res.msg || "操作失败");
+
+        return;
+      }
+      const msgMap: Record<SubscriptionBatchAction, string> = {
+        enable: `已启用 ${ids.length} 个订阅`,
+        disable: `已停用 ${ids.length} 个订阅`,
+        "reset-traffic": `已重置 ${ids.length} 个订阅流量`,
+        "extend-days": `已为 ${ids.length} 个订阅续期 ${days ?? 0} 天`,
+        "set-group": `已更新 ${ids.length} 个订阅的分组`,
+        "add-tag": `已为 ${ids.length} 个订阅添加标签`,
+        "set-tags": `已更新 ${ids.length} 个订阅标签`,
+        "remove-tag": "已移除标签",
+        pin: `已置顶 ${ids.length} 个订阅`,
+        unpin: `已取消置顶 ${ids.length} 个订阅`,
+      };
+
+      showResult(res.msg, msgMap[action]);
+      await load();
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const reorderSubs = async (ids: number[]) => {
+    const byId = new Map(subs.map((s) => [s.id, s]));
+    const next = ids
+      .map((id) => byId.get(id))
+      .filter((s): s is SubscriptionItem => Boolean(s));
+
+    if (next.length !== subs.length) return;
     setSubs(next);
-    const res = await orderSubscriptions(next.map((s) => s.id));
+    const res = await orderSubscriptions(ids);
 
     if (res.code !== 0) {
       toast.error(res.msg || "排序失败");
@@ -1597,136 +1857,285 @@ export default function SubscriptionPage() {
     }
   };
 
+  const groupName = useMemo(
+    () => new Map(groups.map((g) => [g.id, g.name])),
+    [groups],
+  );
+
+  // Collect all tags across subscriptions with counts, sorted by frequency.
+  const allTags = useMemo(() => {
+    const map = new Map<string, number>();
+
+    for (const s of subs) {
+      for (const tg of s.tags ?? []) {
+        map.set(tg, (map.get(tg) ?? 0) + 1);
+      }
+    }
+
+    return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
+  }, [subs]);
+
+  const tagSuggestions = useMemo(() => allTags.map(([tag]) => tag), [allTags]);
+
+  // Collect all custom subscription groups across subscriptions, sorted by frequency.
+  const subGroupSuggestions = useMemo(() => {
+    const map = new Map<string, number>();
+
+    for (const s of subs) {
+      const g = (s.group ?? "").trim();
+
+      if (g) map.set(g, (map.get(g) ?? 0) + 1);
+    }
+
+    return Array.from(map.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "zh-CN"))
+      .map(([name]) => name);
+  }, [subs]);
+
+  const sourceText = useCallback(
+    (s: SubscriptionItem) =>
+      (s.groupIds ?? [])
+        .map((id) => groupName.get(id))
+        .filter(Boolean)
+        .join("、") || "未选节点组",
+    [groupName],
+  );
+
+  const q = query.trim().toLowerCase();
+
+  // Filter + sort subscriptions across all dimensions.
+  const shownSubs = useMemo(() => {
+    const list = subs.filter((s) => {
+      if (statusFilter === "active" && !s.active) return false;
+      if (statusFilter === "expiring" && !isExpiringSoon(s)) return false;
+      if (statusFilter === "issue" && !isSubIssue(s)) return false;
+      if (statusFilter === "disabled" && s.enabled) return false;
+      if (groupFilter > 0 && !(s.groupIds ?? []).includes(groupFilter))
+        return false;
+      if (tagFilter === "__pinned__" && !s.pinned) return false;
+      if (
+        tagFilter &&
+        tagFilter !== "__pinned__" &&
+        !(s.tags ?? []).includes(tagFilter)
+      )
+        return false;
+      if (q) {
+        const haystack = [
+          s.name,
+          s.group ?? "",
+          s.remark,
+          s.userName ?? "",
+          ...(s.tags ?? []),
+          ...(s.groupIds ?? []).map((id) => groupName.get(id) ?? ""),
+        ]
+          .join(" ")
+          .toLowerCase();
+
+        if (!haystack.includes(q)) return false;
+      }
+
+      return true;
+    });
+
+    if (sortBy === "custom") {
+      // Keep user's exact drag order when dragging in flat unfiltered mode;
+      // otherwise float pinned items gently to the top.
+      if (
+        viewMode === "flat" &&
+        !q &&
+        statusFilter === "all" &&
+        groupFilter === 0 &&
+        !tagFilter
+      ) {
+        return list;
+      }
+
+      return [...list].sort(
+        (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)),
+      );
+    }
+
+    return [...list].sort((a, b) => {
+      if (sortBy === "expiry") {
+        const ae = a.expireTime || Number.MAX_SAFE_INTEGER;
+        const be = b.expireTime || Number.MAX_SAFE_INTEGER;
+
+        return ae - be;
+      }
+      if (sortBy === "traffic") {
+        return (
+          b.uploadBytes + b.downloadBytes - (a.uploadBytes + a.downloadBytes)
+        );
+      }
+      if (sortBy === "ratio") {
+        return usagePercent(b) - usagePercent(a);
+      }
+
+      return a.name.localeCompare(b.name, "zh-CN");
+    });
+  }, [
+    subs,
+    statusFilter,
+    groupFilter,
+    tagFilter,
+    q,
+    groupName,
+    sortBy,
+    viewMode,
+  ]);
+
+  const shownGroups = useMemo(() => {
+    if (!q) return groups;
+
+    return groups.filter((g) => {
+      const hay = [g.name, ...g.subscriptions.map((s) => s.name)]
+        .join(" ")
+        .toLowerCase();
+
+      return hay.includes(q);
+    });
+  }, [groups, q]);
+
+  // Group subscriptions by their own custom group name (with Pinned section on top).
+  const groupedSections = useMemo(() => {
+    const sections: Array<{
+      key: string;
+      title: string;
+      subGroup?: string;
+      pinned?: boolean;
+      items: SubscriptionItem[];
+    }> = [];
+
+    const pinnedItems =
+      groupFilter === 0 && tagFilter !== "__pinned__"
+        ? shownSubs.filter((s) => s.pinned)
+        : [];
+    const rest =
+      pinnedItems.length > 0 ? shownSubs.filter((s) => !s.pinned) : shownSubs;
+
+    if (pinnedItems.length > 0) {
+      sections.push({
+        key: "__pinned__",
+        title: "已置顶",
+        pinned: true,
+        items: pinnedItems,
+      });
+    }
+
+    const bySubGroup = new Map<string, SubscriptionItem[]>();
+    const ungrouped: SubscriptionItem[] = [];
+
+    for (const s of rest) {
+      const name = (s.group ?? "").trim();
+
+      if (name) {
+        const bucket = bySubGroup.get(name) ?? [];
+
+        bucket.push(s);
+        bySubGroup.set(name, bucket);
+      } else {
+        ungrouped.push(s);
+      }
+    }
+
+    const sortedNames = Array.from(bySubGroup.keys()).sort((a, b) =>
+      a.localeCompare(b, "zh-CN"),
+    );
+
+    for (const name of sortedNames) {
+      const items = bySubGroup.get(name);
+
+      if (items?.length) {
+        sections.push({
+          key: `sg-${name}`,
+          title: name,
+          subGroup: name,
+          items,
+        });
+      }
+    }
+
+    if (ungrouped.length > 0) {
+      sections.push({
+        key: "__ungrouped__",
+        title: "未分组",
+        items: ungrouped,
+      });
+    }
+
+    return sections;
+  }, [shownSubs, groupFilter, tagFilter]);
+
   if (loading) return <PageLoadingState message="正在加载..." />;
 
-  const groupName = new Map(groups.map((g) => [g.id, g.name]));
-  const q = query.trim().toLowerCase();
-  const shownSubs = q
-    ? subs.filter((s) => `${s.name} ${s.remark}`.toLowerCase().includes(q))
-    : subs;
-  const shownGroups = q
-    ? groups.filter((g) => g.name.toLowerCase().includes(q))
-    : groups;
-  const sourceText = (s: SubscriptionItem) =>
-    (s.groupIds ?? [])
-      .map((id) => groupName.get(id))
-      .filter(Boolean)
-      .join("、") || "未选节点组";
-  const stateChip = (s: SubscriptionItem) =>
-    !s.enabled ? (
-      <Chip size="sm" variant="flat">
-        已停用
-      </Chip>
-    ) : (
-      !s.active && (
-        <Chip color="danger" size="sm" variant="flat">
-          {s.overQuota ? "流量用完" : "已过期"}
-        </Chip>
-      )
-    );
-  const actions = (s: SubscriptionItem) => (
-    <>
-      <Button
-        isIconOnly
-        aria-label={`复制 ${s.name} 的订阅链接`}
-        className="text-default-500"
-        size="sm"
-        title="复制订阅链接"
-        variant="light"
-        onPress={() => copyText(url(s), "订阅链接已复制")}
-      >
-        <Copy className="h-4 w-4" />
-      </Button>
-      {/* Off: the link stops working and its nodes are cut off. */}
-      <span
-        className="flex"
-        title={s.enabled ? "已启用，点击停用订阅" : "已停用，点击启用订阅"}
-      >
-        <Switch
-          aria-label={`${s.enabled ? "停用" : "启用"} ${s.name}`}
-          isDisabled={toggling === s.id}
-          isSelected={s.enabled}
-          size="sm"
-          onValueChange={() => toggle(s)}
-        />
-      </span>
-    </>
-  );
-  const row = (s: SubscriptionItem, i: number) => (
-    <div
+  const isFiltered =
+    Boolean(q) ||
+    statusFilter !== "all" ||
+    groupFilter !== 0 ||
+    tagFilter !== "";
+  const canDragSubs =
+    viewMode === "flat" &&
+    sortBy === "custom" &&
+    !isFiltered &&
+    !batchMode &&
+    shownSubs.length > 1;
+  const allCollapsed =
+    groupedSections.length > 0 &&
+    groupedSections.every((sec) => Boolean(collapsed[sec.key]));
+
+  const toggleCollapseAll = () => {
+    const nextState = !allCollapsed;
+
+    updateCollapsed(() => {
+      const out: Record<string, boolean> = {};
+
+      for (const sec of groupedSections) {
+        out[sec.key] = nextState;
+      }
+
+      return out;
+    });
+  };
+
+  const resetFilters = () => {
+    setQuery("");
+    setStatusFilter("all");
+    setGroupFilter(0);
+    setTagFilter("");
+  };
+
+  const renderSubRow = (
+    s: SubscriptionItem,
+    sortable: boolean,
+    showGroup = false,
+  ) => (
+    <SubRowItem
       key={s.id}
-      className="group flex cursor-pointer items-center gap-3 border-b border-divider px-2 py-3 transition-colors hover:bg-default-50"
-      role="button"
-      tabIndex={0}
-      onClick={() => setDetailId(s.id)}
-      onKeyDown={(e) => {
-        if (e.target !== e.currentTarget) return;
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          setDetailId(s.id);
-        }
-      }}
-    >
-      <span
-        className={`h-1.5 w-1.5 shrink-0 rounded-full ${s.active ? "bg-success" : s.enabled ? "bg-danger" : "bg-default-300"}`}
-      />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5">
-          <span className="truncate">{s.name}</span>
-          {stateChip(s)}
-        </div>
-        <div className="truncate text-xs text-default-400">
-          {s.userId ? `${s.userName || `#${s.userId}`} · ` : ""}
-          {s.nodeCount} 个节点 · {sourceText(s)}
-          {s.expireTime ? ` · ${expiryLabel(s.expireTime)}` : ""}
-          {s.remark ? ` · ${s.remark}` : ""}
-        </div>
-        {s.trafficLimit > 0 && (
-          <div className="mt-1.5 max-w-xs">
-            <UsageBar s={s} track="bg-default-100" />
-          </div>
-        )}
-      </div>
-      <div className="hidden w-40 shrink-0 text-right text-sm tabular-nums sm:block">
-        {formatTraffic(s.uploadBytes + s.downloadBytes)}
-        <span className="text-xs text-default-400">
-          {s.trafficLimit ? ` / ${formatTraffic(s.trafficLimit)}` : ""}
-        </span>
-      </div>
-      <div
-        className="flex shrink-0 items-center gap-2"
-        role="presentation"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <span className="flex items-center transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
-          <Button
-            isIconOnly
-            aria-label={`上移 ${s.name}`}
-            className="text-default-500"
-            isDisabled={i === 0}
-            size="sm"
-            title="上移"
-            variant="light"
-            onPress={() => void moveSub(s.id, shownSubs[i - 1].id)}
-          >
-            <ArrowUp className="h-4 w-4" />
-          </Button>
-          <Button
-            isIconOnly
-            aria-label={`下移 ${s.name}`}
-            className="text-default-500"
-            isDisabled={i === shownSubs.length - 1}
-            size="sm"
-            title="下移"
-            variant="light"
-            onPress={() => void moveSub(s.id, shownSubs[i + 1].id)}
-          >
-            <ArrowDown className="h-4 w-4" />
-          </Button>
-        </span>
-        {actions(s)}
-      </div>
-    </div>
+      batchMode={batchMode}
+      pinning={pinningId === s.id}
+      selected={selectedIds.has(s.id)}
+      showGroup={showGroup}
+      sortable={sortable}
+      sourceText={sourceText(s)}
+      sub={s}
+      toggling={toggling === s.id}
+      onClone={() => setDraft(cloneDraftFrom(s))}
+      onCopyLink={() => copyText(url(s), "订阅链接已复制")}
+      onOpenDetail={() => setDetailId(s.id)}
+      onTagClick={(tag) => setTagFilter((prev) => (prev === tag ? "" : tag))}
+      onToggleEnabled={() => void toggle(s)}
+      onTogglePin={() => void togglePin(s)}
+      onToggleSelect={() =>
+        setSelectedIds((prev) => {
+          const next = new Set(prev);
+
+          if (next.has(s.id)) next.delete(s.id);
+          else next.add(s.id);
+
+          return next;
+        })
+      }
+    />
   );
 
   return (
@@ -1754,16 +2163,42 @@ export default function SubscriptionPage() {
           { key: "groups", label: "节点组", badge: groups.length },
         ]}
         value={tab}
-        onChange={setTab}
+        onChange={(next) => {
+          setTab(next);
+          if (next === "groups") {
+            setBatchMode(false);
+            setSelectedIds(new Set());
+          }
+        }}
       />
+
+      {tab === "subs" && subs.length > 0 && (
+        <SubSummaryStrip
+          filteredSubs={shownSubs}
+          isFiltered={isFiltered}
+          statusFilter={statusFilter}
+          subs={subs}
+          onSelectStatus={setStatusFilter}
+        />
+      )}
+
       <PageToolbar
-        placeholder={tab === "subs" ? "搜索订阅名称或备注" : "搜索节点组名称"}
+        placeholder={
+          tab === "subs"
+            ? "搜索订阅名、分组、节点组、标签或备注"
+            : "搜索节点组或关联订阅"
+        }
         primary={
           tab === "subs"
             ? {
                 key: "create",
                 label: "新建订阅",
-                onPress: () => setDraft(draftFrom(undefined, sources)),
+                onPress: () =>
+                  setDraft(
+                    groupFilter > 0
+                      ? draftForGroup(groupFilter, sources)
+                      : draftFrom(undefined, sources),
+                  ),
               }
             : {
                 key: "create-group",
@@ -1803,9 +2238,114 @@ export default function SubscriptionPage() {
         />
       ) : (
         <>
-          <div className="flex flex-col">
-            {shownSubs.map((s, i) => row(s, i))}
-          </div>
+          <SubFilterBar
+            allCollapsed={allCollapsed}
+            allTags={allTags}
+            batchMode={batchMode}
+            groupFilter={groupFilter}
+            groups={groups}
+            sortBy={sortBy}
+            statusFilter={statusFilter}
+            subs={subs}
+            tagFilter={tagFilter}
+            viewMode={viewMode}
+            onGroupFilter={setGroupFilter}
+            onSortBy={setSortBy}
+            onStatusFilter={setStatusFilter}
+            onTagFilter={setTagFilter}
+            onToggleBatchMode={() => {
+              setBatchMode((on) => {
+                if (on) setSelectedIds(new Set());
+
+                return !on;
+              });
+            }}
+            onToggleCollapseAll={toggleCollapseAll}
+            onViewMode={setViewMode}
+          />
+
+          {batchMode && (
+            <SubBatchBar
+              busy={batchBusy}
+              selectedIds={selectedIds}
+              visibleIds={shownSubs.map((s) => s.id)}
+              onBatch={(action, days) => runBatch(action, days)}
+              onClearSelection={() => setSelectedIds(new Set())}
+              onExit={() => {
+                setBatchMode(false);
+                setSelectedIds(new Set());
+              }}
+              onOpenGroupModal={() => {
+                setBatchGroupInput("");
+                setBatchGroupModal(true);
+              }}
+              onOpenTagModal={() => {
+                setBatchTagInput([]);
+                setBatchTagModal(true);
+              }}
+              onSelectAll={() =>
+                setSelectedIds(new Set(shownSubs.map((s) => s.id)))
+              }
+            />
+          )}
+
+          {shownSubs.length === 0 ? (
+            <EmptyHint
+              action={{
+                key: "reset-filters",
+                label: "清除筛选",
+                onPress: resetFilters,
+              }}
+              text="没有符合当前筛选条件的订阅。"
+            />
+          ) : viewMode === "grouped" ? (
+            <div className="space-y-3">
+              {groupedSections.map((sec) => (
+                <SubGroupSection
+                  key={sec.key}
+                  collapsed={Boolean(collapsed[sec.key])}
+                  items={sec.items}
+                  pinned={sec.pinned}
+                  renderRow={(s) => renderSubRow(s, false, Boolean(sec.pinned))}
+                  title={sec.title}
+                  onCreateInGroup={
+                    sec.subGroup
+                      ? () => setDraft(draftForSubGroup(sec.subGroup!, sources))
+                      : undefined
+                  }
+                  onToggleCollapse={() =>
+                    updateCollapsed((prev) => ({
+                      ...prev,
+                      [sec.key]: !prev[sec.key],
+                    }))
+                  }
+                />
+              ))}
+            </div>
+          ) : (
+            <DndContext
+              collisionDetection={closestCenter}
+              sensors={listSensors}
+              onDragEnd={({ active, over }) => {
+                if (!canDragSubs || !over || active.id === over.id) return;
+                const ids = shownSubs.map((s) => s.id);
+                const from = ids.indexOf(Number(active.id));
+                const to = ids.indexOf(Number(over.id));
+
+                if (from < 0 || to < 0) return;
+                void reorderSubs(arrayMove(ids, from, to));
+              }}
+            >
+              <SortableContext
+                items={shownSubs.map((s) => s.id)}
+                strategy={verticalListSortingStrategy}
+              >
+                <div className="divide-y divide-divider/70 overflow-hidden rounded-xl border border-divider bg-background">
+                  {shownSubs.map((s) => renderSubRow(s, canDragSubs, true))}
+                </div>
+              </SortableContext>
+            </DndContext>
+          )}
         </>
       )}
 
@@ -1827,6 +2367,7 @@ export default function SubscriptionPage() {
                     {detail.name}
                   </h2>
                   <p className="text-small font-normal text-default-500">
+                    {detail.group ? `${detail.group} · ` : ""}
                     {detail.nodeCount} 个节点
                     {detail.expireTime
                       ? ` · ${expiryLabel(detail.expireTime)}`
@@ -1860,7 +2401,7 @@ export default function SubscriptionPage() {
                       </Button>
                     </div>
                     {detail.trafficLimit > 0 && (
-                      <UsageBar s={detail} track="bg-default-200" />
+                      <SubUsageBar s={detail} track="bg-default-200" />
                     )}
                     <p
                       className={`text-xs ${detail.overQuota ? "text-danger" : "text-default-500"}`}
@@ -1971,6 +2512,20 @@ export default function SubscriptionPage() {
                     重置链接和凭据
                   </Button>
                   <Button
+                    className="gap-1.5"
+                    size="sm"
+                    startContent={<CopyPlus className="h-3.5 w-3.5" />}
+                    variant="flat"
+                    onPress={() => {
+                      const s = detail;
+
+                      onClose();
+                      setDraft(cloneDraftFrom(s));
+                    }}
+                  >
+                    克隆新建
+                  </Button>
+                  <Button
                     color="primary"
                     size="sm"
                     onPress={() => {
@@ -2002,11 +2557,13 @@ export default function SubscriptionPage() {
             draft && (
               <Editor
                 draft={draft}
+                groupSuggestions={subGroupSuggestions}
                 groups={groups}
                 ruleGroups={ruleGroups}
                 saving={saving}
                 setDraft={setDraft}
                 sources={sources}
+                tagSuggestions={tagSuggestions}
                 templates={templates}
                 onClose={onClose}
                 onSave={save}
@@ -2045,6 +2602,141 @@ export default function SubscriptionPage() {
               />
             )
           }
+        </ModalContent>
+      </Modal>
+
+      <Modal
+        classNames={{ base: modalBase }}
+        isOpen={batchGroupModal}
+        placement="center"
+        onOpenChange={setBatchGroupModal}
+      >
+        <ModalContent>
+          {(onClose) => (
+            <>
+              <ModalHeader>
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-default-100 text-foreground">
+                    <Folder className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <h2 className="text-base font-semibold">批量设置分组</h2>
+                    <p className="text-xs font-normal text-default-500">
+                      为选中的 {selectedIds.size} 个订阅设置分组
+                    </p>
+                  </div>
+                </div>
+              </ModalHeader>
+              <ModalBody className="space-y-2.5">
+                <Input
+                  label="订阅分组"
+                  maxLength={50}
+                  placeholder="如：自用、拼车、家庭（留空归入未分组）"
+                  value={batchGroupInput}
+                  variant="bordered"
+                  onChange={(e) => setBatchGroupInput(e.target.value)}
+                />
+                {subGroupSuggestions.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {subGroupSuggestions.map((g) => {
+                      const active = batchGroupInput.trim() === g;
+
+                      return (
+                        <button
+                          key={g}
+                          className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-xs transition-colors ${
+                            active
+                              ? "border-foreground bg-foreground text-background"
+                              : "border-divider bg-default-50 text-default-600 hover:bg-default-100"
+                          }`}
+                          type="button"
+                          onClick={() => setBatchGroupInput(active ? "" : g)}
+                        >
+                          <Folder className="h-3 w-3 opacity-70" />
+                          {g}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <p className="text-xs text-default-400">
+                  留空则移出分组，归入「未分组」
+                </p>
+              </ModalBody>
+              <ModalFooter>
+                <Button size="sm" variant="light" onPress={onClose}>
+                  取消
+                </Button>
+                <Button
+                  color="primary"
+                  isLoading={batchBusy}
+                  size="sm"
+                  onPress={async () => {
+                    await runBatch(
+                      "set-group",
+                      undefined,
+                      undefined,
+                      batchGroupInput.trim(),
+                    );
+                    onClose();
+                  }}
+                >
+                  确定设置
+                </Button>
+              </ModalFooter>
+            </>
+          )}
+        </ModalContent>
+      </Modal>
+
+      <Modal
+        classNames={{ base: modalBase }}
+        isOpen={batchTagModal}
+        placement="center"
+        onOpenChange={setBatchTagModal}
+      >
+        <ModalContent>
+          {(onClose) => (
+            <>
+              <ModalHeader>
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-default-100 text-foreground">
+                    <Tag className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <h2 className="text-base font-semibold">批量添加标签</h2>
+                    <p className="text-xs font-normal text-default-500">
+                      为选中的 {selectedIds.size} 个订阅追加标签
+                    </p>
+                  </div>
+                </div>
+              </ModalHeader>
+              <ModalBody>
+                <TagEditorInput
+                  suggestions={tagSuggestions}
+                  value={batchTagInput}
+                  onChange={setBatchTagInput}
+                />
+              </ModalBody>
+              <ModalFooter>
+                <Button size="sm" variant="light" onPress={onClose}>
+                  取消
+                </Button>
+                <Button
+                  color="primary"
+                  isDisabled={batchTagInput.length === 0}
+                  isLoading={batchBusy}
+                  size="sm"
+                  onPress={async () => {
+                    await runBatch("add-tag", undefined, batchTagInput);
+                    onClose();
+                  }}
+                >
+                  确定添加
+                </Button>
+              </ModalFooter>
+            </>
+          )}
         </ModalContent>
       </Modal>
 

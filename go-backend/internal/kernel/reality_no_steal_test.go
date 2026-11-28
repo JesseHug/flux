@@ -77,8 +77,12 @@ func TestRealityNoStealXray(t *testing.T) {
 		t.Fatalf("expected 2 inbounds (main + fallback), got %d", len(inbounds))
 	}
 
-	// Verify main inbound dest points to local loopback
+	// Verify main inbound sniffing & reality dest pointing to local loopback
 	main := inbounds[0].(map[string]interface{})
+	mainSniff := main["sniffing"].(map[string]interface{})
+	if mainSniff["enabled"] != true || mainSniff["routeOnly"] != true {
+		t.Fatalf("unexpected main sniffing: %+v", mainSniff)
+	}
 	stream := main["streamSettings"].(map[string]interface{})
 	reality := stream["realitySettings"].(map[string]interface{})
 	if reality["dest"] != "127.0.0.1:28443" {
@@ -104,6 +108,10 @@ func TestRealityNoStealXray(t *testing.T) {
 	r1 := rules[0].(map[string]interface{})
 	if r1["outboundTag"] != "direct" {
 		t.Fatalf("expected first rule outboundTag direct, got %v", r1["outboundTag"])
+	}
+	domains, _ := r1["domain"].([]interface{})
+	if len(domains) != 2 || domains[0] != "full:dl-cdn.alpinelinux.org" || domains[1] != "full:alpinelinux.org" {
+		t.Fatalf("expected exact domain match rules, got %v", r1["domain"])
 	}
 	r2 := rules[1].(map[string]interface{})
 	if r2["outboundTag"] != "block" {
