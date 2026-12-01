@@ -1,8 +1,10 @@
 package handler
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -273,6 +275,37 @@ func ghMirrorLatestTag(repo, file string) (string, error) {
 	ghMirrorTags[key] = ghMirrorTag{tag: tag, at: time.Now()}
 	ghMirrorTagMu.Unlock()
 	return tag, nil
+}
+
+// githubLatestTagAPI reads the current release tag through the API. A token
+// is optional for public repositories.
+func githubLatestTagAPI(ctx context.Context, repo, token string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/repos/%s/releases/latest", ghMirrorBases.api, repo), nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("GitHub 返回 %d", resp.StatusCode)
+	}
+	var rel struct {
+		TagName string `json:"tag_name"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&rel); err != nil {
+		return "", err
+	}
+	if !ghMirrorSegment.MatchString(rel.TagName) {
+		return "", fmt.Errorf("无效的版本号 %q", rel.TagName)
+	}
+	return rel.TagName, nil
 }
 
 func ghMirrorCacheDir() string {

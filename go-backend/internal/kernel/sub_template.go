@@ -717,7 +717,7 @@ func clashTemplateProxies(endpoints []Endpoint, hideRelays bool, opts SubOptions
 	if chain {
 		chainNodes = []interface{}{
 			yamlNode{{"name", ChainLandingGroup}, {"type", "select"}, {"proxies", toInterfaces(landing)}},
-			yamlNode{{"name", ChainRelayGroup}, {"type", "select"}, {"proxies", toInterfaces(relay)}},
+			chainRelayClashGroup(relay, opts.ChainRelayAuto),
 		}
 	}
 	return proxies, names, chainNodes, hidden
@@ -945,7 +945,7 @@ func singboxTemplateProfile(content string, endpoints []Endpoint, snell bool, op
 	if chain {
 		outbounds = append(outbounds,
 			map[string]interface{}{"type": "selector", "tag": ChainLandingGroup, "outbounds": landing},
-			map[string]interface{}{"type": "selector", "tag": ChainRelayGroup, "outbounds": relay})
+			chainRelaySingboxOutbound(relay, opts.ChainRelayAuto))
 	}
 	cfg["outbounds"] = append(outbounds, nodeOutbounds...)
 	if len(wgEndpoints) > 0 {
@@ -1148,7 +1148,7 @@ func surgeTemplateProfile(content string, endpoints []Endpoint, opts SubOptions)
 		g := surgeSections(lines)["proxy group"]
 		insert(surgeSectionEnd(lines, g), []string{
 			ChainLandingGroup + " = select, " + strings.Join(landing, ", "),
-			ChainRelayGroup + " = select, " + strings.Join(relay, ", "),
+			chainRelaySurgeLine(relay, opts.ChainRelayAuto),
 		})
 	}
 	secs := surgeSections(lines)

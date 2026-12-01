@@ -766,7 +766,7 @@ func Subscription(format string, endpoints []Endpoint, opts SubOptions) (string,
 		}
 		if chain {
 			lines = append(lines, ChainLandingGroup+" = select, "+strings.Join(landing, ", "),
-				ChainRelayGroup+" = select, "+strings.Join(relay, ", "))
+				chainRelaySurgeLine(relay, opts.ChainRelayAuto))
 		}
 		rules := []string{"GEOIP,LAN,DIRECT", "FINAL,节点选择"}
 		if opts.Rules {
@@ -824,7 +824,7 @@ func clashProfile(endpoints []Endpoint, withRegions bool, opts SubOptions, stash
 	if chain {
 		chainNodes = []interface{}{
 			yamlNode{{"name", ChainLandingGroup}, {"type", "select"}, {"proxies", toInterfaces(landing)}},
-			yamlNode{{"name", ChainRelayGroup}, {"type", "select"}, {"proxies", toInterfaces(relay)}},
+			chainRelayClashGroup(relay, opts.ChainRelayAuto),
 		}
 	}
 	selectList := append([]interface{}{"自动选择"}, names...)
@@ -931,7 +931,7 @@ func singboxProfile(endpoints []Endpoint, withRegions bool, opts SubOptions) (st
 	if chain {
 		chainOutbounds = []interface{}{
 			map[string]interface{}{"type": "selector", "tag": ChainLandingGroup, "outbounds": landing},
-			map[string]interface{}{"type": "selector", "tag": ChainRelayGroup, "outbounds": relay},
+			chainRelaySingboxOutbound(relay, opts.ChainRelayAuto),
 		}
 	}
 	selectList := append([]interface{}{"自动选择"}, names...)

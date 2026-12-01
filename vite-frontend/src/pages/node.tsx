@@ -77,7 +77,7 @@ import {
 } from "@/pages/node/agent-modals";
 import { NodeRow } from "@/pages/node/node-row";
 import { NodeCabinCard } from "@/pages/node/node-cabin-card";
-import { formatSpeed, formatUptime, formatFlow } from "@/pages/node/format";
+import { formatUptime, formatFlow } from "@/pages/node/format";
 import { useWideNodeLayout } from "@/pages/node/use-wide-node-layout";
 import { useThemeContext } from "@/themes/context";
 import { cabinLabel } from "@/themes/stardew/assets";
@@ -1437,9 +1437,9 @@ export default function NodePage({
                   ? ([
                       ["流量", formatFlow(usage.currentFlow)],
                       [
-                        "带宽上限",
+                        "流量上限",
                         usage.maxBandwidth > 0
-                          ? formatSpeed(usage.maxBandwidth)
+                          ? formatFlow(usage.maxBandwidth)
                           : "不限",
                       ],
                       [

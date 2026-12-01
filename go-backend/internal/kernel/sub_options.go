@@ -61,6 +61,10 @@ type SubOptions struct {
 	// ChainHideRelays keeps relay nodes out of the node lists and groups:
 	// they are only in the relay group.
 	ChainHideRelays bool
+	// ChainRelayAuto makes the relay group an auto-select (url-test)
+	// group instead of a manual select, so clients pick the fastest
+	// relay node themselves.
+	ChainRelayAuto bool
 	// ChainMode is "node" (specific node binding) or "group" (policy group, default/legacy)
 	ChainMode string
 	// ChainNodeBindings maps landing original name or ID -> relay original name or ID
