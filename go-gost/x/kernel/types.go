@@ -147,6 +147,7 @@ type Status struct {
 	StatsCapable bool           `json:"statsCapable,omitempty"`
 	StatsUsers   []UserCounter  `json:"statsUsers,omitempty"`
 	StatsEpoch   string         `json:"statsEpoch,omitempty"`
+	Mux          *MuxState      `json:"mux,omitempty"`
 }
 
 type adapter struct {

@@ -576,7 +576,7 @@ func (h *Handler) inboundEndpointsForUser(rows []model.NodeInbound, user *kernel
 			pq = kernelSupportsPostQuantumReality(k)
 			postQuantum[row.KernelID] = pq
 		}
-		if row.RelayOnly != 1 && !isLoopbackListen(row.Listen) {
+		if row.RelayOnly != 1 && (!isLoopbackListen(row.Listen) || row.SharePort > 0) {
 			if cdn := rowCDNConfig(row); cdn != nil && cdn.Enabled {
 				for _, ep := range expandCDNEndpoints(row, in, *cdn, proxy, pq, poolEntries) {
 					endpoints = append(endpoints, ep)
@@ -594,7 +594,7 @@ func (h *Handler) inboundEndpointsForUser(rows []model.NodeInbound, user *kernel
 						DialerProxyInboundID: row.DialerProxyInboundID,
 						Name:                 entry.Name,
 						Host:                 entry.Host,
-						Port:                 row.Port,
+						Port:                 effectiveSharePort(&row),
 						Inbound:              in,
 						OrderKey:             orderKey,
 						Direct:               true,

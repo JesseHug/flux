@@ -47,6 +47,7 @@ import {
 } from "@/components/page-kit";
 import { getRemoteSyncErrorMessage } from "@/pages/node/display";
 import { NodeTuneModal } from "@/pages/node/tune-modal";
+import { NodePortMuxModal } from "@/pages/node/port-mux-modal";
 import { copyWithToast } from "@/utils/clipboard";
 import { useNodeOfflineTimers } from "@/pages/node/use-node-offline-timers";
 import { applyNodeRealtimeBatch } from "@/pages/node/realtime-state";
@@ -160,6 +161,7 @@ export default function NodePage({
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [rollbackModalOpen, setRollbackModalOpen] = useState(false);
   const [tuneNode, setTuneNode] = useState<Node | null>(null);
+  const [portMuxNode, setPortMuxNode] = useState<Node | null>(null);
   const [nodeToRollback, setNodeToRollback] = useState<Node | null>(null);
   const [nodeToDelete, setNodeToDelete] = useState<Node | null>(null);
   const [protocolDisabled, setProtocolDisabled] = useState(false);
@@ -1530,6 +1532,15 @@ export default function NodePage({
                             },
                           ]
                         : []),
+                      ...(node.forwardMode !== "nftables"
+                        ? [
+                            {
+                              key: "port-mux",
+                              label: "443 端口复用",
+                              onPress: () => setPortMuxNode(node),
+                            },
+                          ]
+                        : []),
                       {
                         key: "edit",
                         label: "编辑",
@@ -1617,6 +1628,10 @@ export default function NodePage({
       />
 
       <NodeTuneModal node={tuneNode} onClose={() => setTuneNode(null)} />
+      <NodePortMuxModal
+        node={portMuxNode}
+        onClose={() => setPortMuxNode(null)}
+      />
 
       {/* 回退确认模态框 */}
       <RollbackNodeModal

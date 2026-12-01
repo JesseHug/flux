@@ -107,6 +107,8 @@ type inboundView struct {
 	ShareAddressMode string             `json:"shareAddressMode"`
 	ShareAddress     string             `json:"shareAddress"`
 	ShareHost        string             `json:"shareHost"`
+	SharePort        int                `json:"sharePort"`
+	MuxPort          int                `json:"muxPort,omitempty"`
 	Remark           string             `json:"remark"`
 	RelayOnly        bool               `json:"relayOnly"`
 	RelayCount       int                `json:"relayCount"`
@@ -177,6 +179,7 @@ type inboundRequest struct {
 	Extra                *string                 `json:"extra"`
 	ShareAddressMode     *string                 `json:"shareAddressMode"`
 	ShareHost            *string                 `json:"shareHost"`
+	SharePort            *int                    `json:"sharePort"`
 	Remark               *string                 `json:"remark"`
 	RelayOnly            *bool                   `json:"relayOnly"`
 	AcceptProxyProtocol  *bool                   `json:"acceptProxyProtocol"`
@@ -532,6 +535,7 @@ func (h *Handler) kernelControl(w http.ResponseWriter, r *http.Request) {
 			response.WriteJSON(w, response.ErrDefault(err.Error()))
 			return
 		}
+		_ = h.syncNodePortMuxIfEnabled(k.NodeID)
 	case "restart":
 		unlock := lockKernelApply(k.ID)
 		_, err := h.sendNodeCommandWithTimeout(k.NodeID, "KernelControl", map[string]interface{}{
@@ -572,6 +576,7 @@ func (h *Handler) kernelControl(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.pruneSubscriptionDeletedRefs(deletedNames, deletedIDs)
+		_ = h.syncNodePortMuxIfEnabled(k.NodeID)
 	default:
 		response.WriteJSON(w, response.ErrDefault("未知操作"))
 		return
@@ -681,6 +686,8 @@ func (h *Handler) inboundList(w http.ResponseWriter, r *http.Request) {
 			Extra:              row.Extra,
 			ShareHost:          row.ShareHost,
 			ShareAddressMode:   inboundShareMode(&row),
+			SharePort:          row.SharePort,
+			MuxPort:            row.MuxPort,
 			Remark:             row.Remark,
 			RelayOnly:          row.RelayOnly == 1,
 			RelayCount:         relayCounts[row.ID],
@@ -804,6 +811,7 @@ func (h *Handler) inboundPatch(w http.ResponseWriter, r *http.Request) {
 		OutboundIPStrategy   *string             `json:"outboundIpStrategy"`
 		ShareAddressMode     *string             `json:"shareAddressMode"`
 		ShareHost            *string             `json:"shareHost"`
+		SharePort            *int                `json:"sharePort"`
 		RelayOnly            *bool               `json:"relayOnly"`
 		AcceptProxyProtocol  *bool               `json:"acceptProxyProtocol"`
 		RelayWhitelist       *bool               `json:"relayWhitelist"`
@@ -828,7 +836,7 @@ func (h *Handler) inboundPatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if isExternalInbound(existing) {
 		if req.OutboundID != nil || req.SplitRules != nil || req.OutboundIPStrategy != nil ||
-			req.ShareAddressMode != nil || req.ShareHost != nil || req.AcceptProxyProtocol != nil ||
+			req.ShareAddressMode != nil || req.ShareHost != nil || req.SharePort != nil || req.AcceptProxyProtocol != nil ||
 			req.RelayWhitelist != nil || req.WhitelistExtra != nil || req.CDN != nil ||
 			req.RateUpMbps != nil || req.RateDownMbps != nil {
 			response.WriteJSON(w, response.ErrDefault("外部导入节点仅支持修改 name/host/port/remark/relayOnly/dialerProxyInboundId/enabled/tags"))
@@ -856,6 +864,7 @@ func (h *Handler) inboundPatch(w http.ResponseWriter, r *http.Request) {
 		OutboundIPStrategy:   req.OutboundIPStrategy,
 		ShareAddressMode:     req.ShareAddressMode,
 		ShareHost:            req.ShareHost,
+		SharePort:            req.SharePort,
 		RelayOnly:            req.RelayOnly,
 		AcceptProxyProtocol:  req.AcceptProxyProtocol,
 		RelayWhitelist:       req.RelayWhitelist,
@@ -1029,15 +1038,18 @@ func (h *Handler) saveManagedInbound(w http.ResponseWriter, row model.NodeInboun
 		response.WriteJSON(w, response.ErrDefault(err.Error()))
 		return
 	}
+	sharePort := row.SharePort
+	if req.SharePort != nil {
+		sharePort = *req.SharePort
+	}
+	if sharePort < 0 || sharePort > 65535 {
+		response.WriteJSON(w, response.ErrDefault("分享端口必须在 1-65535 之间（0 表示与监听端口一致）"))
+		return
+	}
 
 	relayWhitelist := row.RelayWhitelist == 1
 	if req.RelayWhitelist != nil {
 		relayWhitelist = *req.RelayWhitelist
-	}
-	if relayWhitelist && strings.TrimSpace(node.NftError) != "" {
-		// The agent stops a whitelisted kernel it cannot protect.
-		response.WriteJSON(w, response.ErrDefault("该服务器无法使用入站白名单："+node.NftError))
-		return
 	}
 	if req.RateUpMbps != nil || req.RateDownMbps != nil {
 		up, down := row.RateUpMbps, row.RateDownMbps
@@ -1166,6 +1178,18 @@ func (h *Handler) saveManagedInbound(w http.ResponseWriter, row model.NodeInboun
 		response.WriteJSON(w, response.ErrDefault(err.Error()))
 		return
 	}
+	mux, err := h.repo.GetNodePortMux(row.NodeID)
+	if err != nil {
+		response.WriteJSON(w, response.Err(-2, err.Error()))
+		return
+	}
+	wasMuxed := update && row.MuxPort > 0
+	willMux := inboundEligibleForMux(in, k.KernelType, mux)
+	if relayWhitelist && !willMux && strings.TrimSpace(node.NftError) != "" {
+		// The agent stops a whitelisted kernel it cannot protect via nftables.
+		response.WriteJSON(w, response.ErrDefault("该服务器无法使用入站白名单："+node.NftError))
+		return
+	}
 	if in.Settings.SSSubscriptionUsers {
 		if !meteredSSAllowed(node, k.KernelType) {
 			response.WriteJSON(w, response.ErrDefault("SS 订阅独立密码需要服务器支持 nftables 或 Xray StatsService 流量计数："+node.NftError))
@@ -1194,7 +1218,7 @@ func (h *Handler) saveManagedInbound(w http.ResponseWriter, row model.NodeInboun
 				return
 			}
 		}
-		if cdn.OnlyCFOrigin && strings.TrimSpace(node.NftError) != "" {
+		if cdn.OnlyCFOrigin && !willMux && strings.TrimSpace(node.NftError) != "" {
 			response.WriteJSON(w, response.ErrDefault("该服务器无法使用 Cloudflare 回源 IP 白名单："+node.NftError))
 			return
 		}
@@ -1240,9 +1264,22 @@ func (h *Handler) saveManagedInbound(w http.ResponseWriter, row model.NodeInboun
 		response.WriteJSON(w, response.Err(-2, err.Error()))
 		return
 	}
+	if willMux {
+		if row.MuxPort <= 0 || row.MuxPort == in.Port || row.MuxPort == in.Settings.BackendPort {
+			mp, err := h.pickFreeMuxPort(row.NodeID, row.ID, in.Port, in.Settings.BackendPort)
+			if err != nil {
+				response.WriteJSON(w, response.ErrDefault(err.Error()))
+				return
+			}
+			row.MuxPort = mp
+		}
+	} else {
+		row.MuxPort = 0
+	}
 	row.CDNConfig = encodeCDNConfig(cdn)
 	row.Name = name
 	row.ShareHost = shareHostInput
+	row.SharePort = sharePort
 	if req.Remark != nil {
 		row.Remark = strings.TrimSpace(*req.Remark)
 	}
@@ -1320,6 +1357,11 @@ func (h *Handler) saveManagedInbound(w http.ResponseWriter, row model.NodeInboun
 	if err := h.applyKernel(k.ID, false); err != nil {
 		warnings = append([]string{"下发到服务器失败: " + err.Error()}, warnings...)
 	}
+	if willMux || wasMuxed {
+		if err := h.syncNodePortMuxIfEnabled(row.NodeID); err != nil {
+			warnings = append(warnings, "下发端口复用配置失败: "+err.Error())
+		}
+	}
 	if k.KernelType == kernel.TypeXray && nftCannotMark(node.NftError) && kernel.SS2022KeyLen(in.Settings.Method) > 0 {
 		warnings = append(warnings, "该节点无完整网络权限且 Xray 无内置 NTP，若容器时钟偏差超过 30 秒，SS-2022 将无法连接；建议改用 sing-box")
 	}
@@ -1361,6 +1403,7 @@ type portSpan struct {
 	lo, hi int
 	net    string // "tcp", "udp", or "tcp,udp" (empty treated as both)
 	what   string
+	isMain bool
 }
 
 func (s portSpan) String() string {
@@ -1401,11 +1444,11 @@ func networkFlags(net string) (tcp, udp bool) {
 // inboundSpans lists the ports an inbound needs: its listen port, the
 // loopback backend of a ShadowTLS front, and the UDP port-hopping range.
 func inboundSpans(kernelType string, in kernel.Inbound) []portSpan {
-	net := ""
+	netSpec := "tcp,udp"
 	if in.Protocol != "" {
-		net = in.NetworkOn(kernelType)
+		netSpec = in.NetworkOn(kernelType)
 	}
-	spans := []portSpan{{lo: in.Port, hi: in.Port, net: net, what: "端口"}}
+	spans := []portSpan{{lo: in.Port, hi: in.Port, net: netSpec, what: "端口", isMain: true}}
 	if bp := in.Settings.BackendPort; bp > 0 {
 		spans = append(spans, portSpan{lo: bp, hi: bp, net: "tcp,udp", what: "后端端口"})
 	}
@@ -1417,9 +1460,14 @@ func inboundSpans(kernelType string, in kernel.Inbound) []portSpan {
 
 // inboundPortConflict describes the first clash between the ports an
 // inbound needs and what already runs on the node ("" when there is none).
-// TCP-only inbounds (e.g. VLESS-Reality) and UDP-only inbounds (e.g.
-// Hysteria2 / TUIC) may share a port number on the same node.
+// TCP-only and UDP-only inbounds may share a port number on the same node,
+// and multiple SNI-bearing TCP inbounds may share the node's configured
+// NodePortMux port when their SNIs are distinct.
 func (h *Handler) inboundPortConflict(nodeID int64, kernelType string, in kernel.Inbound, excludeInboundID int64) (string, error) {
+	mainNet := "tcp,udp"
+	if in.Protocol != "" {
+		mainNet = in.NetworkOn(kernelType)
+	}
 	spans := inboundSpans(kernelType, in)
 	for _, sp := range spans {
 		occ, err := h.repo.NodeForwardOrTunnelPortRangeOccupant(nodeID, sp.lo, sp.hi)
@@ -1444,38 +1492,90 @@ func (h *Handler) inboundPortConflict(nodeID int64, kernelType string, in kernel
 			return fmt.Sprintf("%s 与服务器的转发端口段 %s 重叠", sp, spec), nil
 		}
 	}
+
+	mux, err := h.repo.GetNodePortMux(nodeID)
+	if err != nil {
+		return "", err
+	}
+	muxEnabled := mux != nil && mux.Enabled == 1 && mux.Port > 0
+	inMuxed := muxEnabled && in.Protocol != "" && in.Port == mux.Port && networkHasTCP(mainNet)
+
+	if muxEnabled {
+		// Auto-picked ports (Protocol == "") must not collide with the mux port.
+		if in.Protocol == "" && in.Port == mux.Port {
+			return fmt.Sprintf("端口 %d 已被端口复用占用", mux.Port), nil
+		}
+		for _, sp := range spans {
+			if !sp.isMain && networkHasTCP(sp.net) && sp.overlaps(portSpan{lo: mux.Port, hi: mux.Port}) {
+				return fmt.Sprintf("%s 与端口复用端口 %d 冲突", sp, mux.Port), nil
+			}
+		}
+	}
+
+	var inSNI string
+	if inMuxed {
+		if in.AcceptProxyProtocol {
+			return "端口复用入站暂不支持开启「获取真实 IP (PROXY protocol)」", nil
+		}
+		inSNI = inboundMuxSNI(in)
+		if inSNI == "" {
+			return fmt.Sprintf("服务器已开启端口 %d 复用，TCP 入站需配置 TLS / Reality / ShadowTLS 的 SNI 域名", mux.Port), nil
+		}
+		for _, ext := range parseMuxRulesJSON(mux.Rules) {
+			if normalizeMuxSNI(ext.SNI) == inSNI {
+				return fmt.Sprintf("SNI「%s」与端口复用的外部规则冲突", inSNI), nil
+			}
+		}
+	}
+
 	others, err := h.repo.ListNodeInboundsByNode(nodeID)
 	if err != nil {
 		return "", err
 	}
-	kernelTypes := make(map[int64]string)
+	kernelTypeByID := make(map[int64]string)
 	if len(others) > 0 {
 		kernels, err := h.repo.ListNodeKernels(nodeID)
 		if err != nil {
 			return "", err
 		}
-		for _, nk := range kernels {
-			kernelTypes[nk.ID] = nk.KernelType
+		for _, k := range kernels {
+			kernelTypeByID[k.ID] = k.KernelType
 		}
 	}
 	for _, row := range others {
 		if row.ID == excludeInboundID {
 			continue
 		}
+		otherKT := kernelTypeByID[row.KernelID]
 		var otherSpans []portSpan
-		if other, err := inboundFromModel(row); err == nil {
-			otherSpans = inboundSpans(kernelTypes[row.KernelID], other)
+		var other kernel.Inbound
+		var otherMuxed bool
+		if parsed, err := inboundFromModel(row); err == nil {
+			other = parsed
+			otherNet := other.NetworkOn(otherKT)
+			otherMuxed = muxEnabled && row.Port == mux.Port && networkHasTCP(otherNet)
+			otherSpans = inboundSpans(otherKT, other)
 		} else if row.Port > 0 {
-			otherSpans = []portSpan{{lo: row.Port, hi: row.Port, net: "tcp,udp", what: "端口"}}
+			otherSpans = []portSpan{{lo: row.Port, hi: row.Port, net: "tcp,udp", what: "端口", isMain: true}}
+		}
+		if row.MuxPort > 0 {
+			otherSpans = append(otherSpans, portSpan{lo: row.MuxPort, hi: row.MuxPort, net: "tcp", what: "复用内部端口"})
 		}
 		for _, os := range otherSpans {
 			for _, sp := range spans {
-				if sp.overlaps(os) && networksOverlap(sp.net, os.net) {
-					if os.what == "端口" {
-						return fmt.Sprintf("%s 已被入站「%s」占用", sp, row.Name), nil
-					}
-					return fmt.Sprintf("%s 与入站「%s」的%s 冲突", sp, row.Name, os), nil
+				if !sp.overlaps(os) || !networksOverlap(sp.net, os.net) {
+					continue
 				}
+				if os.isMain {
+					if sp.isMain && inMuxed && otherMuxed {
+						if inSNI == inboundMuxSNI(other) {
+							return fmt.Sprintf("端口 %d 复用时，SNI「%s」与入站「%s」冲突", mux.Port, inSNI, row.Name), nil
+						}
+						continue
+					}
+					return fmt.Sprintf("%s 已被其他节点服务（%s）占用", sp, row.Name), nil
+				}
+				return fmt.Sprintf("%s 与入站「%s」的%s 冲突", sp, row.Name, os), nil
 			}
 		}
 	}
@@ -1510,8 +1610,17 @@ func (h *Handler) inboundDelete(w http.ResponseWriter, r *http.Request) {
 		response.WriteJSON(w, response.OKEmpty())
 		return
 	}
+	var warnings []string
 	if err := h.applyKernel(row.KernelID, false); err != nil {
-		response.WriteJSON(w, response.R{Code: 0, Msg: "已删除，但下发到服务器失败: " + err.Error(), TS: time.Now().UnixMilli()})
+		warnings = append(warnings, "下发到服务器失败: "+err.Error())
+	}
+	if row.MuxPort > 0 {
+		if err := h.syncNodePortMuxIfEnabled(row.NodeID); err != nil {
+			warnings = append(warnings, "更新端口复用失败: "+err.Error())
+		}
+	}
+	if len(warnings) > 0 {
+		response.WriteJSON(w, response.R{Code: 0, Msg: "已删除，但" + strings.Join(warnings, "；"), TS: time.Now().UnixMilli()})
 		return
 	}
 	response.WriteJSON(w, response.OKEmpty())
@@ -1531,6 +1640,7 @@ func (h *Handler) inboundBatchDelete(w http.ResponseWriter, r *http.Request) {
 	var deletedRows []model.NodeInbound
 	kernelIDs := make([]int64, 0)
 	seenKernel := make(map[int64]bool)
+	muxNodeIDs := make(map[int64]bool)
 	relays, _ := h.repo.ListInboundRelays(0)
 	for _, id := range ids {
 		row, err := h.repo.GetNodeInbound(id)
@@ -1552,9 +1662,14 @@ func (h *Handler) inboundBatchDelete(w http.ResponseWriter, r *http.Request) {
 		}
 		s++
 		deletedRows = append(deletedRows, *row)
-		if !isExternalInbound(row) && !seenKernel[row.KernelID] {
-			seenKernel[row.KernelID] = true
-			kernelIDs = append(kernelIDs, row.KernelID)
+		if !isExternalInbound(row) {
+			if !seenKernel[row.KernelID] {
+				seenKernel[row.KernelID] = true
+				kernelIDs = append(kernelIDs, row.KernelID)
+			}
+			if row.MuxPort > 0 {
+				muxNodeIDs[row.NodeID] = true
+			}
 		}
 		targetIDs = append(targetIDs, outboundTargets(*row)...)
 	}
@@ -1581,6 +1696,11 @@ func (h *Handler) inboundBatchDelete(w http.ResponseWriter, r *http.Request) {
 	for _, kernelID := range kernelIDs {
 		if err := h.applyKernel(kernelID, false); err != nil {
 			msg = "已删除，但下发到服务器失败: " + err.Error()
+		}
+	}
+	for nodeID := range muxNodeIDs {
+		if err := h.syncNodePortMuxIfEnabled(nodeID); err != nil {
+			msg = "已删除，但更新端口复用失败: " + err.Error()
 		}
 	}
 	for _, targetID := range targetIDs {
@@ -1618,6 +1738,7 @@ func (h *Handler) inboundBatchToggle(w http.ResponseWriter, r *http.Request) {
 	failures := make([]batchFailureDetail, 0)
 	kernelIDs := make([]int64, 0)
 	seenKernel := make(map[int64]bool)
+	muxNodeIDs := make(map[int64]bool)
 	now := time.Now().UnixMilli()
 	for _, id := range req.IDs {
 		row, err := h.repo.GetNodeInbound(id)
@@ -1638,15 +1759,25 @@ func (h *Handler) inboundBatchToggle(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		s++
-		if !isExternalInbound(row) && !seenKernel[row.KernelID] {
-			seenKernel[row.KernelID] = true
-			kernelIDs = append(kernelIDs, row.KernelID)
+		if !isExternalInbound(row) {
+			if !seenKernel[row.KernelID] {
+				seenKernel[row.KernelID] = true
+				kernelIDs = append(kernelIDs, row.KernelID)
+			}
+			if row.MuxPort > 0 {
+				muxNodeIDs[row.NodeID] = true
+			}
 		}
 	}
 	msg := "操作成功"
 	for _, kernelID := range kernelIDs {
 		if err := h.applyKernel(kernelID, false); err != nil {
 			msg = "已保存，但下发到服务器失败: " + err.Error()
+		}
+	}
+	for nodeID := range muxNodeIDs {
+		if err := h.syncNodePortMuxIfEnabled(nodeID); err != nil {
+			msg = "已保存，但更新端口复用失败: " + err.Error()
 		}
 	}
 	response.WriteJSON(w, response.R{
@@ -1688,6 +1819,12 @@ func (h *Handler) inboundToggle(w http.ResponseWriter, r *http.Request) {
 	if err := h.applyKernel(row.KernelID, false); err != nil {
 		response.WriteJSON(w, response.R{Code: 0, Msg: "已保存，但下发到服务器失败: " + err.Error(), TS: row.UpdatedTime})
 		return
+	}
+	if row.MuxPort > 0 {
+		if err := h.syncNodePortMuxIfEnabled(row.NodeID); err != nil {
+			response.WriteJSON(w, response.R{Code: 0, Msg: "已保存，但更新端口复用失败: " + err.Error(), TS: row.UpdatedTime})
+			return
+		}
 	}
 	response.WriteJSON(w, response.OKEmpty())
 }
@@ -1791,6 +1928,7 @@ type agentKernelStatus struct {
 	StatsCapable bool                 `json:"statsCapable"`
 	StatsUsers   []agentUserCounter   `json:"statsUsers"`
 	StatsEpoch   string               `json:"statsEpoch"`
+	Mux          *agentMuxState       `json:"mux,omitempty"`
 }
 
 func remarshal(in interface{}, out interface{}) error {
@@ -1838,6 +1976,7 @@ func (h *Handler) buildKernelApplyPayloadWithOverride(k *model.NodeKernel, realm
 			rows = append(rows, *overrideInbound)
 		}
 	}
+	mux, _ := h.repo.GetNodePortMux(k.NodeID)
 	inbounds := make([]kernel.Inbound, 0, len(rows))
 	ports := make([]map[string]interface{}, 0, len(rows))
 	users, trackedInbounds := h.activeUsersByInboundWithTracking(time.Now())
@@ -1853,6 +1992,11 @@ func (h *Handler) buildKernelApplyPayloadWithOverride(k *model.NodeKernel, realm
 		in, err := inboundFromModel(row)
 		if err != nil {
 			return nil, "", err
+		}
+		muxed := mux != nil && mux.Enabled == 1 && row.MuxPort > 0 && inboundEligibleForMux(in, k.KernelType, mux)
+		if muxed {
+			in.Listen = "127.0.0.1"
+			in.Port = row.MuxPort
 		}
 		if in.SupportsUsers() && !(in.Settings.SSSubscriptionUsers && !meteredSSAllowed(node, k.KernelType)) {
 			in.Users = users[in.ID]
@@ -1872,7 +2016,9 @@ func (h *Handler) buildKernelApplyPayloadWithOverride(k *model.NodeKernel, realm
 			port["hopFrom"], port["hopTo"] = lo, hi
 		}
 		cdn := rowCDNConfig(row)
-		if row.RelayWhitelist == 1 || (cdn != nil && cdn.Enabled && cdn.OnlyCFOrigin) {
+		// For muxed inbounds, the SNI multiplexer enforces the allowlist on
+		// the real client IP before dialing 127.0.0.1:<MuxPort>.
+		if !muxed && (row.RelayWhitelist == 1 || (cdn != nil && cdn.Enabled && cdn.OnlyCFOrigin)) {
 			port["allow"] = h.inboundAllowList(row)
 		}
 		// Speed limits, enforced by the agent on the port (agent 3.6.4+;
@@ -2380,6 +2526,9 @@ func (h *Handler) reconcileNodeKernels(nodeID int64) {
 			log.Printf("kernel reconcile failed node_id=%d kernel=%s err=%v", nodeID, k.KernelType, err)
 		}
 	}
+	if err := h.syncNodePortMuxIfEnabled(nodeID); err != nil {
+		log.Printf("port mux reconcile failed node_id=%d err=%v", nodeID, err)
+	}
 	// Also runs when the panel has no kernel left on the node, so kernels
 	// deleted while it was offline get removed.
 	h.pollNodeKernels(nodeID, true)
@@ -2396,7 +2545,12 @@ func (h *Handler) pollNodeKernels(nodeID int64, evenIfNone bool) {
 
 func (h *Handler) pollNodeKernelsWith(nodeID int64, evenIfNone bool, triggerSubSync bool) {
 	kernels, err := h.repo.ListNodeKernels(nodeID)
-	if err != nil || (len(kernels) == 0 && !evenIfNone) {
+	if err != nil {
+		return
+	}
+	mux, _ := h.repo.GetNodePortMux(nodeID)
+	hasMux := mux != nil && mux.Enabled == 1
+	if len(kernels) == 0 && !hasMux && !evenIfNone {
 		return
 	}
 	sequence, err := h.repo.NextCounterSnapshot(nodeID, "kernel")
@@ -2447,6 +2601,7 @@ func (h *Handler) pollNodeKernelsWith(nodeID int64, evenIfNone bool, triggerSubS
 	}
 
 	now := time.Now().UnixMilli()
+	h.reconcilePolledNodePortMux(nodeID, mux, status.Mux, now)
 	byType := make(map[string]agentKernelState, len(status.Kernels))
 	for _, s := range status.Kernels {
 		byType[s.Type] = s

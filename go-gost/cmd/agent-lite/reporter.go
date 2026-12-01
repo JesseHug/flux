@@ -337,7 +337,7 @@ func (r *liteReporter) executeCommand(cmd commandMessage) {
 		err  error
 	)
 	switch cmd.Type {
-	case "KernelApply", "KernelControl", "KernelStatus":
+	case "KernelApply", "KernelControl", "KernelStatus", "KernelMuxApply":
 		data, err = executeKernelCommand(cmd.Type, cmd.Data)
 		debug.FreeOSMemory()
 	case "UpgradeAgent":
@@ -386,6 +386,12 @@ func executeKernelCommand(cmdType string, raw json.RawMessage) (interface{}, err
 			_ = json.Unmarshal(raw, &req)
 		}
 		return m.Status(req.Logs), nil
+	case "KernelMuxApply":
+		var cfg kernel.MuxConfig
+		if err := json.Unmarshal(raw, &cfg); err != nil {
+			return nil, fmt.Errorf("解析端口复用配置失败: %w", err)
+		}
+		return m.ApplyMux(cfg)
 	default:
 		return nil, fmt.Errorf("未知内核命令: %s", cmdType)
 	}
