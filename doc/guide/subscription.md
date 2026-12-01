@@ -42,7 +42,8 @@
 | Stash | Clash 配置 | `stash://` | ✓ | ✓（规则集用 YAML 格式） |
 | 通用 | Base64 分享链接（v2rayN、NekoBox 等） | 仅复制 | ✗ | ✗ |
 
-- 客户端不支持的协议会自动略过（完整列表见下表），例如 Loon 没有 TUIC，Quantumult X 没有 Hysteria2 / TUIC，Surge 没有 VLESS；VLESS Encryption 只在 Clash / Mihomo 和通用订阅里，WireGuard 只在 Clash / Mihomo、sing-box 和通用订阅里
+- 订阅支持 **分组折叠**、**置顶常用订阅**、**标签筛选**，以及多选批量启用/停用、批量分组、批量打标签、批量续期、批量解封与批量删除（支持在列表和卡片视图之间切换）。
+- 客户端不支持的协议会自动略过（完整列表见下表），例如 Loon 没有 TUIC，Quantumult X 没有 Hysteria2 / TUIC；**Surge 6+**（iOS 6.0.0+ / Mac 6.12.0+）已支持 VLESS（含 Reality、XHTTP、gRPC+TLS、WS、Encryption）与 Hysteria2 Salamander 混淆；`VLESS Encryption` 在 Clash / Mihomo、Surge 与通用订阅里导出；`Mieru` 在 Clash / Mihomo、Stash 与通用 base64（`mierus://`）里导出；`WireGuard` 只在 Clash / Mihomo、sing-box 和通用订阅里
 - Loon 和 Quantumult X 的节点格式没有前置代理参数，订阅里的落地节点是直连
 - 指定格式的链接：在订阅链接后加 `?format=clash`（或 `singbox`、`shadowrocket`、`loon`、`qx`、`surge`、`stash`、`base64`）
 
@@ -50,13 +51,13 @@
 
 | 订阅格式 | 不包含 |
 |----------|--------|
-| Clash / Mihomo | XHTTP、Snell、NaïveProxy |
-| sing-box | XHTTP、VLESS Encryption；Snell 只给 1.14 及以上的客户端 |
-| Shadowrocket | XHTTP、Snell、NaïveProxy、WireGuard、VLESS Encryption |
-| Loon | TUIC、gRPC、XHTTP、Snell、NaïveProxy、WireGuard、VLESS Encryption |
-| Quantumult X | Hysteria2、TUIC、gRPC、XHTTP、ShadowTLS、Snell、NaïveProxy、WireGuard、VLESS Encryption |
+| Clash / Mihomo | XHTTP、Snell（v4+）、NaïveProxy |
+| sing-box | XHTTP、VLESS Encryption、Mieru；Snell 只给 1.14 及以上的客户端 |
+| Shadowrocket | XHTTP、Snell、NaïveProxy、WireGuard、VLESS Encryption、Mieru |
+| Loon | TUIC、gRPC、XHTTP、Snell、NaïveProxy、WireGuard、VLESS Encryption、Mieru |
+| Quantumult X | Hysteria2、TUIC、gRPC、XHTTP、ShadowTLS、Snell、NaïveProxy、WireGuard、VLESS Encryption、Mieru |
 | 通用 base64 | Snell、HTTP 代理 |
-| Surge | VLESS、Reality、gRPC、XHTTP、NaïveProxy、WireGuard |
+| Surge | Mieru、NaïveProxy、WireGuard、无 TLS 的 VLESS gRPC（VLESS 其余传输、Reality、Encryption、XHTTP 需 Surge 6+） |
 
 Snell 只在 Surge 和 sing-box 1.14+ 的订阅里，原因见 [Snell 用哪个内核 - 客户端和出站](./kernels.md#客户端和出站)。
 

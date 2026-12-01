@@ -169,6 +169,8 @@ var apiTokenReadonlyRoutes = map[string]bool{
 	"/api/v1/node/latency/history":            true,
 	"/api/v1/node/route":                      true,
 	"/api/v1/node/traffic/month":              true,
+	"/api/v1/node/port-mux/get":               true,
+	"/api/v1/node/port-mux/list":              true,
 	"/api/v1/kernel/capabilities":             true,
 	"/api/v1/kernel/list":                     true,
 	"/api/v1/kernel/versions":                 true,
@@ -182,6 +184,7 @@ var apiTokenReadonlyRoutes = map[string]bool{
 	"/api/v1/cf-pool/parse-preview":           true,
 	"/api/v1/subscription/list":               true,
 	"/api/v1/subscription/traffic":            true,
+	"/api/v1/subscription/ip-activity":        true,
 	"/api/v1/subscription/preview":            true,
 	"/api/v1/subscription/source/list":        true,
 	"/api/v1/subscription/group/list":         true,
@@ -242,7 +245,8 @@ func isHardBlockedAPITokenPath(path string) bool {
 	}
 	switch path {
 	case "/api/v1/node/create", "/api/v1/node/update", "/api/v1/node/delete", "/api/v1/node/batch-delete",
-		"/api/v1/node/install", "/api/v1/node/upgrade", "/api/v1/node/batch-upgrade", "/api/v1/node/rollback", "/api/v1/node/tune":
+		"/api/v1/node/install", "/api/v1/node/upgrade", "/api/v1/node/batch-upgrade", "/api/v1/node/rollback", "/api/v1/node/tune",
+		"/api/v1/node/port-mux/save":
 		return true
 	}
 	if strings.HasPrefix(path, "/api/v1/node/nftables/") {

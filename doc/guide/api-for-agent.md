@@ -37,7 +37,7 @@ API Token 仅开放以下两个受限 Scope，**面板刻意不提供完整管�
 > - 数据库/配置备份与还原：`/api/v1/backup/*`
 > - 面板自升级与联邦认证：`/api/v1/system/upgrade`、`/api/v1/system/check-updates`、`/api/v1/federation/*`
 > - 公告与通知通道密钥：`/api/v1/announcement/*`、`/api/v1/notify/*`
-> - 宿主机/SSH/内核安装级操作：`/api/v1/node/create|update|delete|batch-delete|install|upgrade|batch-upgrade|rollback|tune|nftables/*`、`/api/v1/kernel/install`，以及 `/api/v1/kernel/control` 中的 `action: "remove"`。
+> - 宿主机/SSH/内核安装级操作：`/api/v1/node/create|update|delete|batch-delete|install|upgrade|batch-upgrade|rollback|tune|port-mux/save|nftables/*`、`/api/v1/kernel/install`，以及 `/api/v1/kernel/control` 中的 `action: "remove"`。
 
 ---
 
@@ -58,8 +58,9 @@ API Token 仅开放以下两个受限 Scope，**面板刻意不提供完整管�
 ### 3.1 列出节点与内核状态
 
 - `POST /api/v1/node/list` `{}` — 获取节点基础信息（ID、名称、v4/v6 地址、在线状态等）。
-- `POST /api/v1/kernel/list` `{}` — 获取节点上的 sing-box / xray / snell 内核实例与同步哈希。
+- `POST /api/v1/kernel/list` `{}` — 获取节点上的 `singbox` / `xray` / `snell` / `mieru` 内核实例与同步哈希。
 - `POST /api/v1/kernel/logs` `{ "id": 1 }` — 查询节点内核最新运行日志与状态。
+- `POST /api/v1/node/port-mux/get` `{ "nodeId": 1 }` / `POST /api/v1/node/port-mux/list` `{}` — 只读查询节点 443 端口复用（SNI 分流）配置、自动绑定的入站以及复用状态（`readonly` / `operator` 均可用；修改保存 `/api/v1/node/port-mux/save` 需登录网页后台执行）。
 
 ### 3.2 查看实际下发的脱敏内核配置（替代 SSH 上机排查）
 
@@ -139,6 +140,11 @@ API Token 仅开放以下两个受限 Scope，**面板刻意不提供完整管�
 
 - `POST /api/v1/inbound/create` — 创建托管入站（支持 `"dryRun": true` 预演）。
   - **单入站双栈一次导出**：在同一托管入站所属节点同时具备 `IPv4` 与 `IPv6` 时，设置 `"shareAddressMode": "dual"`，订阅和 `/api/v1/inbound/share` 将自动同时导出 IPv4 与 `· v6` 两条节点，无需再手动建第二条外部节点。
+  - **`3.6.7` 新增入站字段**：
+    - `sharePort`（可选导出端口，适用于外置反代/SNI 复用场景）
+    - `settings.obfsPassword`（Hysteria2 Salamander 混淆密码）
+    - `security.realityXver`（Xray Reality PROXY protocol 版本：`0` / `1` / `2`）
+    - `kernelType: "mieru"` 与 `protocol: "mieru"`（支持 `settings.mieruTransport` TCP/UDP、`settings.portRange`、`settings.mtu`、`settings.mieruMultiplexing`、`settings.mieruHandshakeMode`、`settings.mieruTrafficPattern`）
 - `POST /api/v1/inbound/delete` `{ "id": 465 }` — 删除入站，并自动清理引用了该入站独占名称的订阅链式绑定与落点列表。
 - `POST /api/v1/inbound/tags` `{ "ids": [465], "tags": ["home", "hk"] }` — 批量设置标签（已修复持久化丢标签问题）。
 - `POST /api/v1/inbound/share` `{ "id": 465 }` — 获取单条入站的导出分享链接（含双栈与中转入口）。
@@ -184,14 +190,17 @@ API Token 仅开放以下两个受限 Scope，**面板刻意不提供完整管�
 
 ### 5.1 查询与保存（完整字段对称）
 
-- `POST /api/v1/subscription/list` `{}` — 返回完整订阅列表（含只读字段 `sharedIds`、`token`、`path`、`nodeCount`、`active` 等）。
+- `POST /api/v1/subscription/list` `{}` — 返回完整订阅列表（含只读字段 `sharedIds`、`token`、`path`、`nodeCount`、`active`、`onlineIpCount`、`pullIpCount24h` 等）。
 - `POST /api/v1/subscription/save` — 支持将 `/api/v1/subscription/list` 返回的对象直接修改后保存：
-  - `sharedIds`、`token`、`path`、`active`、`nodeCount` 等只读视图字段会自动忽略，**不会再报参数错误**。
+  - `sharedIds`、`token`、`path`、`active`、`nodeCount`、`onlineIpCount`、`pullIpCount24h`、`ipSuspendedUntil` 等只读视图字段会自动忽略，**不会再报参数错误**。
   - 未传的字段（如省略 `options`、`groupIds`、`remark`、`expireTime` 等）在编辑现有订阅时会**保留数据库原值**，不会静默清空。若需显式重置选项，传 `"options": {}`。
+  - 新增限制与链式字段：`maxOnlineIps`、`ipAction`（`alert` / `suspend` / `disable`）、`ipSuspendMinutes`、`maxPullIps`，以及 `options.chainRelayAuto`。
 
-### 5.2 订阅预览与一键清理孤儿引用
+### 5.2 订阅预览、在线 IP 活动、手动解封与清理孤儿引用
 
 - `POST /api/v1/subscription/preview` `{ "id": 1 }`（也支持传入临时 `groupIds`/`options` 做预演）。
+- `POST /api/v1/subscription/ip-activity` `{ "id": 1 }` — 只读查询订阅当前跨节点在线 IP 列表（含 GeoIP、所在节点）以及最近 100 条订阅拉取日志（`readonly` / `operator` 均可用）。
+- `POST /api/v1/subscription/batch` `{ "ids": [1], "action": "unsuspend" }` — 支持批量操作（包括对在线 IP 超限暂停的订阅执行 `action: "unsuspend"` 手动解封，`operator` 可用）。
 - `POST /api/v1/subscription/prune-refs` `{}`（或传 `{ "dryRun": true }` 先预览）：
   自动扫描全部订阅，清理 `options.chainLandingNames`、`options.chainRelayNames`、`options.chainNoneNames`、`options.chainNodeBindings` 中已不存在的入站/中转历史命名残留，并返回 `{ "dryRun": false, "updatedSubscriptions": ..., "removed": [...] }`。
 

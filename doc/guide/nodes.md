@@ -19,10 +19,11 @@
 | VLESS + Reality + Vision | Xray / sing-box | 推荐，无需域名和证书 |
 | VLESS + Encryption + Vision | Xray | 抗量子加密，无需域名和证书；客户端需 Xray 25.9+ 或 Mihomo |
 | VLESS + XHTTP + Reality | Xray | |
-| Shadowsocks 2022 | Xray / sing-box | |
+| VLESS + WS / XHTTP / gRPC + TLS（CF CDN） | Xray / sing-box | 适配 Cloudflare 回源与优选池（XHTTP 仅 Xray）；默认 `443` 端口 |
+| Shadowsocks 2022 | Xray / sing-box | Xray 上可选“每个订阅使用独立密码” |
 | Trojan + TLS（自签） | Xray / sing-box | 需要填写域名 |
 | VMess + WS + TLS | Xray / sing-box | 兼容老客户端 |
-| Hysteria2 | sing-box | 基于 QUIC，可选端口跳跃 |
+| Hysteria2 | sing-box | 基于 QUIC，可选端口跳跃与 Salamander 混淆密码 |
 | TUIC v5 | sing-box | 基于 QUIC |
 | AnyTLS | sing-box | |
 | SS2022 + ShadowTLS | sing-box | 仅 TCP |
@@ -30,31 +31,55 @@
 | WireGuard | Xray / sing-box | 所有人共用一份客户端配置；分享里有配置文件和二维码，WireGuard 官方 App 可直接导入 |
 | SOCKS5 / HTTP 代理 | Xray / sing-box | 不加密，适合内网或经加密线路中转后使用；订阅用户各有自己的用户名和密码 |
 | Snell / Snell + ShadowTLS | sing-box（1.14+）/ Snell | Surge 专用；两个内核的区别见 [Snell 用哪个内核](./kernels.md#snell-用哪个内核) |
+| Mieru (TCP) / Mieru (UDP) | Mieru | 轻量私有加密协议，支持配置端口段、MTU 与多路复用；生成 `mierus://` 链接 |
 
 ## 证书
 
-TLS 类入站有三种证书来源：
+TLS 类入站有四种证书来源：
 
-- **自动生成自签证书**：开箱即用，客户端需要允许不安全证书（分享链接已自动带上）
+- **自动生成自签证书**：开箱即用，客户端需要允许不安全证书（通过 Cloudflare CDN 边缘加密连接时会自动移除不安全标记）
 - **使用服务器上的证书文件**：填写证书和私钥在服务器上的绝对路径
+- **直接填写 PEM 证书**：在面板粘贴证书与私钥全文（例如 Cloudflare 15 年 Origin CA 源服务器证书），随内核配置自动下发到节点
 - **自动申请证书（ACME）**：仅 sing-box，需要 1.14 及以上
   - 域名必须解析到该服务器
   - HTTP 验证：服务器 80 端口要能从公网访问
   - DNS 验证：支持 Cloudflare（API Token）和阿里云（AccessKey），不需要 80 端口
   - 证书由 sing-box 自动续期
 
-NaïveProxy 必须使用真实证书（ACME 或证书文件）。
+NaïveProxy 必须使用真实证书（ACME、证书文件或 PEM 证书）。
 
-## Hysteria2 端口跳跃
+## Cloudflare CDN 回源与优选池
 
-在 Hysteria2 入站里填写一段 UDP 端口，例如 `20000-30000`。服务器会用 nftables 把这段端口转到入站端口，客户端在其中随机切换，缓解运营商对单个 UDP 端口的限速。
+使用 `CF CDN` 预设或打开入站的 CDN 回源设置后，可绑定 **节点 → CF 优选池**（支持手动列表和远程 URL 定时拉取），在分享和订阅中自动按优选 IP 展开节点；并可一键开启 **仅允许 Cloudflare 回源**，通过节点 `nftables` 自动放行 Cloudflare 官方回源网段，防止源站被直接扫描绕过。如果优选端口/边缘端口与源站监听端口不一致，表单会实时给出 `521` 风险提示。
 
-- 范围不能包含入站端口本身，不能和其他入站、转发或服务器的转发端口段重叠
-- 只有直连地址带跳跃参数；经中转连接时只转发一个端口，不跳跃
+## Hysteria2 混淆与端口跳跃
 
-## 监听地址
+- **Salamander 混淆密码**：可在 Hysteria2 入站中选填 `Salamander 混淆密码`，启用后数据包会经 Salamander 混淆（需客户端支持；开启后网页伪装会失效）。
+- **端口跳跃**：在 Hysteria2 入站里填写一段 UDP 端口，例如 `20000-30000`。服务器会用 nftables 把这段端口转到入站端口，客户端在其中随机切换，缓解运营商对单个 UDP 端口的限速。
+  - 范围不能包含入站端口本身，不能和其他入站、转发或服务器的转发端口段重叠
+  - 只有直连地址带跳跃参数；经中转连接时只转发一个端口，不跳跃
 
-默认监听 `::`（同时支持 IPv4 和 IPv6）。如果服务器在内核启动参数里完全禁用了 IPv6（`ipv6.disable=1`），部分内核会绑定失败，此时在高级选项里把监听地址改为 `0.0.0.0`。
+## 同端口共用与 Agent 原生 443 端口复用（SNI 分流）
+
+### 1. L4 TCP 与 UDP 同端口共用
+
+Xray、sing-box 与 Mieru 支持在同一台服务器上把 **纯 TCP 协议** 和 **纯 UDP 协议**（如 `VLESS TCP 443` 与 `Hysteria2 / TUIC UDP 443`）绑定到相同端口号，互不冲突。
+
+### 2. Agent 原生 443 端口复用（TCP SNI 分流）
+
+如果多个基于 TLS / Reality / ShadowTLS 的 **TCP 入站**，以及节点本机已有的 Caddy / Nginx 网站都要共用外部 `443` 端口：
+
+1. 在 **服务器** 页找到目标服务器，打开 **端口复用（SNI 分流）**（需要节点 Agent `3.6.7` 及以上版本）。
+2. 开启后，Agent 原生接管对外 `443` 端口（可自定义复用端口和监听地址），按 TLS ClientHello 的 **SNI 域名** 做零解密字节透传分流：
+   - 该服务器上监听同一端口、且带有 SNI 的托管 TCP 入站（TLS / Reality / ShadowTLS）会**自动接入复用**，内部改为监听本机回环随机端口，客户端仍然连接 `443`。
+   - 需要看到真实客户端 IP 的 Xray Reality 入站，可在高级选项把 **回落 PROXY protocol (`xver`)** 设为 `1`，复用器会自动发送 PROXY protocol v1 协议头。
+3. 支持额外添加 **外部 SNI 规则**（如把面板域名或网站域名转到本地 `127.0.0.1:8443` 上的 Caddy/Nginx，支持精确域名、通配符 `*.example.com` 及按规则勾选 PROXY protocol）与 **默认回落目标**（处理未匹配 SNI 或非 TLS 流量）。
+4. 端口复用仅处理 **TCP** 连接，与同端口的 **UDP 443**（如 Hysteria2、TUIC v5）直接共存，不需要特殊排除。
+
+## 分享端口与监听地址
+
+- **监听地址**：默认监听 `::`（同时支持 IPv4 和 IPv6）。如果服务器在内核启动参数里完全禁用了 IPv6（`ipv6.disable=1`），部分内核会绑定失败，此时在高级选项里把监听地址改为 `0.0.0.0`。
+- **分享端口（可选）**：当入站前端还有外部反向代理、NAT 映射或外部 SNI 分流端口与本机监听端口不同（例如本机监听 `8443`、外部统一经 `443` 进入）时，可在高级选项填写 **分享端口**，分享链接、订阅与双栈导出会自动使用该端口。
 
 ## 分享
 

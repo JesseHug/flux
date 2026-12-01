@@ -1,6 +1,6 @@
 # 内核与协议
 
-内核是服务器上真正跑代理协议的程序。面板支持三种内核，一台服务器可以同时装多个，每个入站属于其中一个内核。
+内核是服务器上真正跑代理协议的程序。面板支持四种内核，一台服务器可以同时装多个，每个入站属于其中一个内核。
 
 ## 安装内核
 
@@ -11,6 +11,7 @@
 | Xray | 默认最新版，可指定 | GitHub Release，用官方校验文件校验 |
 | sing-box | 默认最新版，可指定 | GitHub Release，用 Release 资产的 SHA256 校验 |
 | Snell | 5.0.1（默认）/ 6.0.0（测试版）/ 4.1.1 | 只从官方 `dl.nssurge.com` 下载，使用内置的校验值；6.0.0 没有 armv7 版本 |
+| Mieru | 默认最新版，可指定 | GitHub Release（`enfein/mieru` / `mita`），使用 Release 官方校验文件校验 |
 
 内核按服务器分组显示。点击内核可以启停、重启、查看日志、更换版本或卸载；服务器重启后内核会自动恢复运行。国内服务器下载慢见 [安装服务器 - 国内服务器安装慢](./agent.md#国内服务器安装慢)。
 
@@ -24,40 +25,43 @@
 | 经中转时让落地看到客户端真实 IP | Xray（PROXY protocol） |
 | 自动申请证书（ACME）、NaïveProxy、AnyTLS、ShadowTLS | sing-box |
 | 给 Surge 用 Snell | sing-box 内置 Snell，或 Snell 内核，区别见 [Snell 用哪个内核](#snell-用哪个内核) |
+| 轻量私有 TCP/UDP 加密复用、无需域名与证书 | **Mieru**（`mita` 内核，支持 Mihomo / Stash / `mierus://`） |
 
 ## 协议支持
 
-| 协议 | Xray | sing-box | Snell 内核 |
-|------|:----:|:--------:|:----------:|
-| VLESS（TCP / WS / gRPC，Reality / TLS） | ✓ | ✓ | |
-| VLESS + XHTTP | ✓ | | |
-| VLESS Encryption | ✓ | | |
-| VMess（TCP / WS / gRPC） | ✓ | ✓ | |
-| Trojan（TCP / WS / gRPC） | ✓ | ✓ | |
-| Shadowsocks / SS2022 | ✓ | ✓ | |
-| SS2022 + ShadowTLS | | ✓ | |
-| Hysteria2（可选端口跳跃） | | ✓ | |
-| TUIC v5 | | ✓ | |
-| AnyTLS | | ✓ | |
-| NaïveProxy | | ✓ | |
-| Snell / Snell + ShadowTLS | | ✓（1.14+） | ✓ |
-| WireGuard | ✓ | ✓ | |
-| SOCKS5 / HTTP 代理 | ✓ | ✓ | |
+| 协议 | Xray | sing-box | Snell 内核 | Mieru 内核 |
+|------|:----:|:--------:|:----------:|:----------:|
+| VLESS（TCP / WS / gRPC，Reality / TLS） | ✓ | ✓ | | |
+| VLESS + XHTTP | ✓ | | | |
+| VLESS Encryption | ✓ | | | |
+| VMess（TCP / WS / gRPC） | ✓ | ✓ | | |
+| Trojan（TCP / WS / gRPC） | ✓ | ✓ | | |
+| Shadowsocks / SS2022 | ✓ | ✓ | | |
+| SS2022 + ShadowTLS | | ✓ | | |
+| Hysteria2（可选端口跳跃 / Salamander 混淆） | | ✓ | | |
+| TUIC v5 | | ✓ | | |
+| AnyTLS | | ✓ | | |
+| NaïveProxy | | ✓ | | |
+| Snell / Snell + ShadowTLS | | ✓（1.14+） | ✓ | |
+| Mieru（TCP / UDP） | | | | ✓ |
+| WireGuard | ✓ | ✓ | | |
+| SOCKS5 / HTTP 代理 | ✓ | ✓ | | |
 
 ## 功能差异
 
-| 功能 | Xray | sing-box | Snell 内核 |
-|------|:----:|:--------:|:----------:|
-| 自签证书 / 服务器上的证书文件 | ✓ | ✓ | — |
-| 自动申请证书（ACME） | | ✓（1.14+） | — |
-| 获取真实客户端 IP（PROXY protocol） | ✓ | | |
-| [分流与链式出站](./routing.md) | ✓ | ✓ | |
-| 作为别的入站的出站节点 | ✓ | ✓ | |
-| 订阅用户单独凭据 | ✓ | ✓ | |
-| 入站流量统计（nftables） | ✓ | ✓ | ✓ |
+| 功能 | Xray | sing-box | Snell 内核 | Mieru 内核 |
+|------|:----:|:--------:|:----------:|:----------:|
+| 自签证书 / 证书文件 / PEM 原文 | ✓ | ✓ | — | — |
+| 自动申请证书（ACME） | | ✓（1.14+） | — | — |
+| 获取真实客户端 IP（PROXY protocol） | ✓ | | | |
+| [分流与链式出站](./routing.md) | ✓ | ✓ | | |
+| DNS 双栈出站策略 | ✓ | ✓ | | ✓ |
+| 作为别的入站的出站节点 | ✓ | ✓ | | |
+| 订阅用户单独凭据 | ✓ | ✓ | | |
+| 入站流量统计（nftables） | ✓ | ✓ | ✓ | |
 
-- Xray 作出站时只能连接 VLESS / VMess / Trojan / Shadowsocks（不含插件和 ShadowTLS）/ SOCKS5 / HTTP 节点；要连 Hysteria2、TUIC、AnyTLS 等请用 sing-box
-- 订阅用户单独凭据只对支持的协议有效：Shadowsocks、Snell、WireGuard 在哪个内核上都共用凭据，见 [凭据、到期与流量](./subscription-users.md)
+- Xray 作出站时只能连接 VLESS / VMess / Trojan / Shadowsocks（不含插件和 ShadowTLS）/ SOCKS5 / HTTP 节点；要连 Hysteria2、TUIC、AnyTLS 等请用 sing-box；Xray 与 sing-box 均不支持把 Mieru 节点选作链式出站
+- 订阅用户单独凭据只对支持的协议有效：Shadowsocks 在 Xray 上可按订阅开启独立密码，在 sing-box 上与 Snell、Mieru、WireGuard 一样共用凭据，见 [凭据、到期与流量](./subscription-users.md)
 - 用到 1.14 功能（ACME、内置 Snell、经 Snell 节点出站）的 sing-box 不能换回 1.14 以前的版本，面板会拒绝
 
 ## Snell 用哪个内核

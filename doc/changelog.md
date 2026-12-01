@@ -4,6 +4,26 @@
 
 完整的提交记录见 [GitHub Releases](https://github.com/JesseHug/flux/releases)。
 
+## 3.6.7
+
+2026-12-01
+
+- **Agent 原生 443 端口复用（SNI 分流）**：
+  - 支持在 **服务器** 页开启节点级 TCP SNI 端口复用（默认复用 `443` 端口），自动接管同端口带有 SNI 的托管 TLS / Reality / ShadowTLS 入站，内部绑定回环端口并按 TLS ClientHello SNI 域名零解密透明分流
+  - 支持配置多条外置规则（例如反代面板或网站的本地 Caddy / Nginx 端口）、通配符 SNI（`*.example.com`）、默认回落目标以及规则级 PROXY protocol v1；复用器仅监听 TCP，直接与同端口 UDP 443 协议（Hysteria2 / TUIC）共存
+  - 托管入站高级设置新增 **分享端口（`sharePort`）** 与 **Xray Reality PROXY protocol 版本（`xver`）**；同步更新只读 API Token 白名单与硬封禁边界及完整备份支持
+- **跨节点订阅在线 IP 限制与拉取审计**：
+  - 新增跨节点订阅活跃客户端 IP 统计（支持 Xray 与 sing-box 独立凭据入站，3 分钟滑窗去重、连续超限防抖避免切换网络误触发）
+  - 支持设置同时在线 IP 上限与超限处置策略（仅告警 / 临时暂停到期自动恢复 / 自动停用），支持列表与批量手动解封，以及 24 小时拉取 IP 上限和最近 100 条订阅拉取日志（含 GeoIP、UA、格式与拦截状态）
+- **新增 Mieru 内核与多协议能力增强**：
+  - 新增第四种代理内核 **Mieru**（`enfein/mieru` / `mita`），支持 TCP / UDP、`Mieru (TCP)` / `Mieru (UDP)` 快速模板、端口范围、MTU/多路复用与 DNS 双栈出站 IP 策略，完整支持 Clash / Mihomo、Stash 订阅与 `mierus://` 分享链接导入导出
+  - **Hysteria2** 支持配置 `Salamander` 混淆密码（`obfsPassword`），兼容分享链接与多客户端订阅输出
+  - **Surge 6+** 订阅全面开放原生 `VLESS` 导出（支持 Reality、XHTTP、gRPC+TLS、WS、Encryption）与导入解析；修复 **Xray** 后量子（ML-KEM768）REALITY 版本解析误判，并开放 L4 TCP 与 UDP 同端口共用
+- **链式代理、部署与数据统计修复**：
+  - 订阅链式代理新增「中转自动选择」（`chainRelayAuto`），支持将中转分组切换为自动测速选优（`url-test`）
+  - **sing-box** 选择 `latest` 安装或升级时在面板端先解析具体版本号再下发（不再以字面 `"latest"` 下发给 Agent）；修复远程订阅源流量单位换算误差，并补充文档说明
+- **升级**：需要升级面板端，并将节点 `flux-agent`（及使用新版特性的 `flux-agent-lite` 节点）升级到 `3.6.7`（在线 IP 采集、Mieru 内核管理与原生 443 SNI 端口复用需要 `3.6.7` 及以上版本 Agent）
+
 ## 3.6.6
 
 2026-11-29

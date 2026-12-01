@@ -4,11 +4,11 @@
 
 ## 支持的输入
 
-- 分享链接（每行一个）：`ss://`（含 obfs / v2ray-plugin / shadow-tls 插件）、`vmess://`（v2rayN 格式）、`vless://`（含 Reality、WS、gRPC、H2、XHTTP）、`trojan://`、`hysteria2://` / `hy2://`、`tuic://`、`anytls://`、`socks5://`
+- 分享链接（每行一个）：`ss://`（含 obfs / v2ray-plugin / shadow-tls 插件）、`vmess://`（v2rayN 格式）、`vless://`（含 Reality、WS、gRPC、H2、XHTTP）、`trojan://`、`hysteria2://` / `hy2://`、`tuic://`、`anytls://`、`socks5://`、`mierus://`（Mieru TCP/UDP）
 - base64 订阅内容
 - Clash / Mihomo 配置（读取 `proxies`）
 - sing-box 配置（读取 `outbounds`）
-- Surge / Loon 节点行，例如 `名称 = snell, 1.2.3.4, 6160, psk=..., version=4`
+- Surge / Loon 节点行，例如 `名称 = snell, 1.2.3.4, 6160, psk=..., version=4`，以及 Surge 6+ VLESS / Loon VLESS 节点行（含 Reality、XHTTP、gRPC、WS、TLS、Encryption 参数）
 - 订阅文件：点 **选择订阅文件**，内容可以是上面任意一种，最大 5MB。打开 **存为订阅源** 会存成文件订阅源，以后重新上传就能更新
 - 订阅地址（`https://...`）：面板服务器会以 Mihomo 的身份去下载，拿到的通常是参数最完整的 Clash 配置。打开 **定时同步**（默认打开）会存成 [订阅源](./subscription-sources.md#订阅源)，按时更新；关掉则只导入一次
 
