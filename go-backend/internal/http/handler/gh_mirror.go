@@ -49,6 +49,7 @@ func ghMirrorRepos() map[string]bool {
 		"sagernet/sing-box":            true,
 		"ihciah/shadow-tls":            true,
 		"zhboner/realm":                true,
+		"enfein/mieru":                 true,
 		"v2fly/geoip":                  true,
 		"v2fly/domain-list-community":  true,
 		"sagernet/sing-geosite":        true,
