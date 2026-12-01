@@ -73,6 +73,7 @@ type Handler struct {
 	latencyAlerts *latencyAlertTracker
 	notifier      *notifier
 	bestExit      *bestExitManager
+	subOnlineIPs  *subOnlineIPStore
 }
 
 const monitorTunnelQualityEnabledConfigKey = "monitor_tunnel_quality_enabled"
@@ -139,6 +140,7 @@ func New(repo *repo.Repository, jwtSecret string) *Handler {
 		latencyAlerts:            newLatencyAlertTracker(),
 		notifier:                 newNotifier(),
 		pingSlots:                newNodePingSlots(),
+		subOnlineIPs:             newSubOnlineIPStore(),
 	}
 	h.healthCheck = health.NewChecker(repo, h.wsServer)
 	h.qualityProber = newTunnelQualityProber(h)
@@ -274,6 +276,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/subscription/reset", h.subscriptionReset)
 	mux.HandleFunc("/api/v1/subscription/reset-traffic", h.subscriptionResetTraffic)
 	mux.HandleFunc("/api/v1/subscription/traffic", h.subscriptionTraffic)
+	mux.HandleFunc("/api/v1/subscription/ip-activity", h.subscriptionIPActivity)
 	mux.HandleFunc("/api/v1/subscription/prune-refs", h.subscriptionPruneRefs)
 	mux.HandleFunc("/api/v1/subscription/source/list", h.remoteSourceList)
 	mux.HandleFunc("/api/v1/subscription/source/save", h.remoteSourceSave)

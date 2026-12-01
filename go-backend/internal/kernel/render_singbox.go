@@ -48,8 +48,12 @@ func renderSingbox(inbounds []Inbound, opts RenderOptions) (string, error) {
 	if hasFallback {
 		outboundsList = append(outboundsList, obj{"type": "block", "tag": "block"})
 	}
+	logLevel := "warn"
+	if opts.TrackOnlineIPs {
+		logLevel = "info"
+	}
 	cfg := obj{
-		"log":       obj{"level": "warn"},
+		"log":       obj{"level": logLevel},
 		"inbounds":  inboundList,
 		"outbounds": outboundsList,
 	}

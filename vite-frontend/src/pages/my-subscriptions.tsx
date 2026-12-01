@@ -45,6 +45,8 @@ function status(s: UserSubscription): [string, string] {
   switch (s.status) {
     case "disabled":
       return ["已停用", "text-default-400"];
+    case "ip_suspended":
+      return ["IP 超限暂停", "text-danger"];
     case "expired":
       return ["已到期", "text-danger"];
     case "over_quota":
@@ -155,9 +157,13 @@ function SubscriptionCard({
         <p className="text-xs text-danger">
           {s.status === "over_quota"
             ? "流量已用完，暂时连不上；到重置日或联系管理员恢复"
-            : s.status === "expired"
-              ? "订阅已到期，请联系管理员续期"
-              : "订阅已被管理员停用"}
+            : s.status === "ip_suspended"
+              ? s.ipSuspendedUntil && s.ipSuspendedUntil > Date.now()
+                ? `在线 IP 超限，已临时暂停至 ${new Date(s.ipSuspendedUntil).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                : "在线 IP 超限，已临时暂停，稍后自动恢复或联系管理员"
+              : s.status === "expired"
+                ? "订阅已到期，请联系管理员续期"
+                : "订阅已被管理员停用"}
         </p>
       )}
       {onToggle && (

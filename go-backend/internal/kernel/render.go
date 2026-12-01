@@ -72,6 +72,9 @@ type RenderOptions struct {
 	// SingboxNoCacheFile omits experimental.cache_file even when route rule_set
 	// definitions are rendered.
 	SingboxNoCacheFile bool
+	// TrackOnlineIPs enables info-level connection logging on sing-box so the
+	// agent can track active client IPs per subscription user.
+	TrackOnlineIPs bool
 }
 
 // Render produces the kernel configuration for the given enabled inbounds.

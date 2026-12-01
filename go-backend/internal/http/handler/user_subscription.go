@@ -16,14 +16,15 @@ type userSubscriptionView struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
 	Path string `json:"path"`
-	// Status is "ok", "disabled", "expired" or "over_quota".
-	Status        string `json:"status"`
-	ExpireTime    int64  `json:"expireTime"`
-	NodeCount     int    `json:"nodeCount"`
-	UploadBytes   int64  `json:"uploadBytes"`
-	DownloadBytes int64  `json:"downloadBytes"`
-	TrafficLimit  int64  `json:"trafficLimit"`
-	ResetDay      int    `json:"resetDay"`
+	// Status is "ok", "disabled", "ip_suspended", "expired" or "over_quota".
+	Status           string `json:"status"`
+	IPSuspendedUntil int64  `json:"ipSuspendedUntil,omitempty"`
+	ExpireTime       int64  `json:"expireTime"`
+	NodeCount        int    `json:"nodeCount"`
+	UploadBytes      int64  `json:"uploadBytes"`
+	DownloadBytes    int64  `json:"downloadBytes"`
+	TrafficLimit     int64  `json:"trafficLimit"`
+	ResetDay         int    `json:"resetDay"`
 	// TrafficSince is when the traffic above started counting (unix ms).
 	TrafficSince int64 `json:"trafficSince"`
 	// NextResetTime is the next monthly traffic reset (unix ms; 0 none).
@@ -39,6 +40,8 @@ func subStatus(s *model.Subscription, now time.Time) string {
 	switch {
 	case s.Enabled != 1:
 		return "disabled"
+	case subIPSuspended(s, now):
+		return "ip_suspended"
 	case s.ExpireTime > 0 && s.ExpireTime <= now.UnixMilli():
 		return "expired"
 	case subOverQuota(s):
@@ -54,9 +57,14 @@ func nextResetAt(d int, now time.Time) time.Time {
 
 func (h *Handler) userSubscriptionView(s *model.Subscription, c *subContext, now time.Time) userSubscriptionView {
 	pipe := parsePipeline(s.Options)
+	suspendedUntil := int64(0)
+	if subIPSuspended(s, now) {
+		suspendedUntil = s.IPSuspendedUntil
+	}
 	v := userSubscriptionView{
 		ID: s.ID, Name: s.Name, Path: "/api/v1/open_api/sub/" + s.Token, Status: subStatus(s, now),
-		ExpireTime: s.ExpireTime, UploadBytes: s.UploadBytes, DownloadBytes: s.DownloadBytes,
+		IPSuspendedUntil: suspendedUntil,
+		ExpireTime:       s.ExpireTime, UploadBytes: s.UploadBytes, DownloadBytes: s.DownloadBytes,
 		TrafficLimit: s.TrafficLimit, ResetDay: s.ResetDay, TrafficSince: subTrafficSince(s), Rules: pipe.Rules, Templates: templateSlots(pipe),
 		NodeCount: len(kernel.ApplySubOptions(h.subNodes(c, s), pipe.options())),
 	}

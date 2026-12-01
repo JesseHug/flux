@@ -1736,6 +1736,7 @@ type agentKernelStatus struct {
 	Kernels      []agentKernelState   `json:"kernels"`
 	Counters     []agentKernelCounter `json:"counters"`
 	Users        []agentUserCounter   `json:"users"`
+	UserIPs      []agentUserOnlineIP  `json:"userIps"`
 	Epoch        string               `json:"epoch"`
 	NftAvailable bool                 `json:"nftAvailable"`
 	NftError     string               `json:"nftError"`
@@ -1791,7 +1792,8 @@ func (h *Handler) buildKernelApplyPayloadWithOverride(k *model.NodeKernel, realm
 	}
 	inbounds := make([]kernel.Inbound, 0, len(rows))
 	ports := make([]map[string]interface{}, 0, len(rows))
-	users := h.activeUsersByInbound(time.Now())
+	users, trackedInbounds := h.activeUsersByInboundWithTracking(time.Now())
+	trackOnlineIPs := false
 	node, _ := h.repo.GetNodeByID(k.NodeID)
 	for _, row := range rows {
 		if row.Enabled != 1 {
@@ -1806,6 +1808,9 @@ func (h *Handler) buildKernelApplyPayloadWithOverride(k *model.NodeKernel, realm
 		}
 		if in.SupportsUsers() && !(in.Settings.SSSubscriptionUsers && !meteredSSAllowed(node, k.KernelType)) {
 			in.Users = users[in.ID]
+			if len(in.Users) > 0 && trackedInbounds[in.ID] {
+				trackOnlineIPs = true
+			}
 		}
 		if in.Via, err = h.inboundVia(row); err != nil {
 			return nil, "", err
@@ -1851,6 +1856,7 @@ func (h *Handler) buildKernelApplyPayloadWithOverride(k *model.NodeKernel, realm
 		KernelStats:        useXrayStats,
 		SingboxNTP:         singboxNTP,
 		SingboxNoCacheFile: singboxNoCacheFile,
+		TrackOnlineIPs:     trackOnlineIPs,
 	})
 	if err != nil {
 		return nil, "", err
@@ -2451,6 +2457,8 @@ func (h *Handler) pollNodeKernelsWith(nodeID int64, evenIfNone bool, triggerSubS
 		}
 		_ = h.repo.UpdateNodeKernelFields(k.ID, fields)
 	}
+
+	h.applyNodeOnlineIPs(nodeID, status.UserIPs, time.UnixMilli(now))
 
 	hasNftTraffic := status.NftAvailable && (len(status.Counters) > 0 || len(status.Users) > 0)
 	hasStatsTraffic := len(status.StatsUsers) > 0
