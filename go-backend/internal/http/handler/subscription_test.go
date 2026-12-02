@@ -507,3 +507,60 @@ func TestSubscriptionTagsPinAndBatch(t *testing.T) {
 		t.Fatalf("batch pin/unpin failed: s1=%d s2=%d", s1.Pinned, s2.Pinned)
 	}
 }
+
+func TestNextResetAtFebruaryAndYearRollover(t *testing.T) {
+	loc := time.FixedZone("UTC+8", 8*3600)
+	at := func(s string) time.Time {
+		v, _ := time.ParseInLocation("2006-01-02 15:04", s, loc)
+		return v
+	}
+	cases := []struct {
+		day       int
+		now, want string
+	}{
+		{1, "2026-01-31 12:00", "2026-02-01 00:00"},
+		{2, "2026-01-30 12:00", "2026-02-02 00:00"},
+		{28, "2026-01-31 12:00", "2026-02-28 00:00"},
+		{28, "2026-02-28 00:00", "2026-03-28 00:00"},
+		{5, "2026-12-20 09:00", "2027-01-05 00:00"},
+	}
+	for _, tc := range cases {
+		if got := nextResetAt(tc.day, at(tc.now)); !got.Equal(at(tc.want)) {
+			t.Fatalf("nextResetAt(%d, %s) = %s, want %s", tc.day, tc.now, got.Format("2006-01-02 15:04"), tc.want)
+		}
+	}
+}
+
+func TestBatchExtendDaysRespectsTZOffset(t *testing.T) {
+	r, err := repo.Open(filepath.Join(t.TempDir(), "batch-tz.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	h := New(r, "secret")
+	g := &model.NodeGroup{Name: "g", SourceAll: 1, CreatedTime: 1, UpdatedTime: 1}
+	if err := r.SaveNodeGroup(g); err != nil {
+		t.Fatal(err)
+	}
+	s := &model.Subscription{
+		Name: "tz-sub", Kind: model.SubscriptionShare, Token: strings.Repeat("t", 32),
+		UUID: "11111111-1111-4111-8111-111111111111", Password: "pw",
+		GroupIDs: repo.FormatGroupIDs([]int64{g.ID}), Enabled: 1, ExpireTime: 0,
+	}
+	if err := r.SaveSubscription(s); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	h.subscriptionBatch(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(
+		fmt.Sprintf(`{"ids":[%d],"action":"extend-days","days":3,"tzOffset":480}`, s.ID),
+	)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("batch extend failed: %d %s", rec.Code, rec.Body.String())
+	}
+	got, _ := r.GetSubscription(s.ID)
+	utc8 := time.FixedZone("UTC+8", 8*3600)
+	expLocal := time.UnixMilli(got.ExpireTime).In(utc8)
+	if expLocal.Hour() != 23 || expLocal.Minute() != 59 || expLocal.Second() != 59 {
+		t.Fatalf("expected 23:59:59 UTC+8 expiry, got %s", expLocal.Format(time.RFC3339))
+	}
+}

@@ -34,6 +34,14 @@ func (r *Repository) ListNodeKernels(nodeID int64) ([]model.NodeKernel, error) {
 	return rows, q.Find(&rows).Error
 }
 
+func (r *Repository) ListAllNodeKernels() ([]model.NodeKernel, error) {
+	if r == nil || r.db == nil {
+		return nil, errors.New("repository not initialized")
+	}
+	var rows []model.NodeKernel
+	return rows, r.db.Order("id ASC").Find(&rows).Error
+}
+
 func (r *Repository) ListKernelNodeIDs() ([]int64, error) {
 	if r == nil || r.db == nil {
 		return nil, errors.New("repository not initialized")

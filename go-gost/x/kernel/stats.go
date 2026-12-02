@@ -3,7 +3,10 @@ package kernel
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,6 +23,59 @@ type StatsQuerier func(ctx context.Context, addr string) ([]UserCounter, error)
 type userCounterKey struct {
 	id  int64
 	dir string
+}
+
+type statsState struct {
+	Epoch  string           `json:"epoch"`
+	Totals map[string]int64 `json:"totals,omitempty"`
+}
+
+func (m *Manager) statsPath() string { return filepath.Join(m.baseDir, "stats.json") }
+
+func (m *Manager) loadStatsState() {
+	b, err := os.ReadFile(m.statsPath())
+	if err != nil {
+		return
+	}
+	var st statsState
+	if err := json.Unmarshal(b, &st); err != nil || strings.TrimSpace(st.Epoch) == "" {
+		return
+	}
+	m.statsEpoch = st.Epoch
+	for k, v := range st.Totals {
+		if v <= 0 {
+			continue
+		}
+		parts := strings.SplitN(k, ":", 2)
+		if len(parts) != 2 || (parts[1] != "up" && parts[1] != "down") {
+			continue
+		}
+		id, err := strconv.ParseInt(parts[0], 10, 64)
+		if err != nil || id <= 0 {
+			continue
+		}
+		m.statsTotals[userCounterKey{id: id, dir: parts[1]}] = v
+	}
+}
+
+func (m *Manager) persistStatsLocked() {
+	if strings.TrimSpace(m.baseDir) == "" {
+		return
+	}
+	totals := make(map[string]int64, len(m.statsTotals))
+	for k, v := range m.statsTotals {
+		if k.id > 0 && v > 0 && (k.dir == "up" || k.dir == "down") {
+			totals[fmt.Sprintf("%d:%s", k.id, k.dir)] = v
+		}
+	}
+	b, err := json.Marshal(statsState{Epoch: m.statsEpoch, Totals: totals})
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(m.baseDir, 0o700); err != nil {
+		return
+	}
+	_ = writeFileAtomic(m.statsPath(), b, 0o600)
 }
 
 // SetStatsQuerier configures the local kernel stats collector. Leaving it
@@ -127,11 +183,16 @@ func (m *Manager) drainStatsAddr(fn StatsQuerier, addr string) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	changed := false
 	for _, d := range deltas {
 		if d.ID <= 0 || d.Bytes <= 0 || (d.Dir != "up" && d.Dir != "down") {
 			continue
 		}
 		m.statsTotals[userCounterKey{id: d.ID, dir: d.dirKey()}] += d.Bytes
+		changed = true
+	}
+	if changed {
+		m.persistStatsLocked()
 	}
 }
 

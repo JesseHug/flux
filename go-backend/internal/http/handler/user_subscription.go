@@ -52,7 +52,11 @@ func subStatus(s *model.Subscription, now time.Time) string {
 
 // nextResetAt is the monthly reset after now for reset day d.
 func nextResetAt(d int, now time.Time) time.Time {
-	return lastResetAt(d, now.AddDate(0, 1, 0))
+	t := resetAtInMonth(now.Year(), now.Month(), d, now.Location())
+	if !t.After(now) {
+		t = resetAtInMonth(now.Year(), now.Month()+1, d, now.Location())
+	}
+	return t
 }
 
 func (h *Handler) userSubscriptionView(s *model.Subscription, c *subContext, now time.Time) userSubscriptionView {

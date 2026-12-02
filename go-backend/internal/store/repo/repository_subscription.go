@@ -360,6 +360,24 @@ func (r *Repository) ApplySubscriptionCounterSamples(nodeID int64, epoch string,
 		return nil
 	}
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		subIDSet := make(map[int64]bool, len(samples))
+		subIDs := make([]int64, 0, len(samples))
+		for _, s := range samples {
+			if s.SubscriptionID > 0 && !subIDSet[s.SubscriptionID] {
+				subIDSet[s.SubscriptionID] = true
+				subIDs = append(subIDs, s.SubscriptionID)
+			}
+		}
+		exists := make(map[int64]bool, len(subIDs))
+		if len(subIDs) > 0 {
+			var existingIDs []int64
+			if err := tx.Model(&model.Subscription{}).Where("id IN ?", subIDs).Pluck("id", &existingIDs).Error; err != nil {
+				return err
+			}
+			for _, id := range existingIDs {
+				exists[id] = true
+			}
+		}
 		var states []model.SubscriptionCounter
 		if err := tx.Where("node_id = ?", nodeID).Find(&states).Error; err != nil {
 			return err
@@ -375,6 +393,9 @@ func (r *Repository) ApplySubscriptionCounterSamples(nodeID int64, epoch string,
 		up := map[int64]int64{}
 		down := map[int64]int64{}
 		for _, s := range samples {
+			if !exists[s.SubscriptionID] {
+				continue
+			}
 			if s.Bytes < 0 || (s.Direction != "up" && s.Direction != "down") {
 				continue
 			}

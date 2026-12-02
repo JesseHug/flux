@@ -203,3 +203,28 @@ func TestManagerStatsQuerierDrainsAndRespectsLiteMode(t *testing.T) {
 		t.Fatalf("lite mode must disable stats collection: %+v calls=%d/%d", lite, calls, beforeCalls)
 	}
 }
+
+func TestManagerStatsStatePersistsAcrossRestarts(t *testing.T) {
+	baseDir := t.TempDir()
+	m1 := NewManager(baseDir)
+	m1.drainStatsAddr(func(ctx context.Context, addr string) ([]UserCounter, error) {
+		return []UserCounter{
+			{ID: 7, Dir: "up", Bytes: 1500},
+			{ID: 7, Dir: "down", Bytes: 4200},
+		}, nil
+	}, "127.0.0.1:19850")
+	epoch1, users1 := m1.snapshotStatsUsers()
+	if epoch1 == "" || len(users1) != 2 {
+		t.Fatalf("unexpected initial snapshot: epoch=%q users=%+v", epoch1, users1)
+	}
+
+	// Recreate Manager on same baseDir to simulate an agent restart.
+	m2 := NewManager(baseDir)
+	epoch2, users2 := m2.snapshotStatsUsers()
+	if epoch2 != epoch1 {
+		t.Fatalf("restored epoch = %q, want %q", epoch2, epoch1)
+	}
+	if len(users2) != 2 || users2[0] != (UserCounter{ID: 7, Dir: "down", Bytes: 4200}) || users2[1] != (UserCounter{ID: 7, Dir: "up", Bytes: 1500}) {
+		t.Fatalf("restored stats mismatch: %+v", users2)
+	}
+}

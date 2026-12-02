@@ -424,3 +424,135 @@ func TestDualSourceStatsAndNftCountersAggregateWithoutCollision(t *testing.T) {
 		t.Fatalf("after reset want 0/0, got %d/%d", got.UploadBytes, got.DownloadBytes)
 	}
 }
+
+func TestBatchResetPollsNodesAndClearsQuotaAlerts(t *testing.T) {
+	r, err := repo.Open(filepath.Join(t.TempDir(), "batch-reset.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+
+	const secret = "batch-reset-secret"
+	now := time.Now().UnixMilli()
+	if err := r.DB().Create(&model.Node{ID: 1, Name: "kvm", Secret: secret, ServerIP: "127.0.0.1", Port: "30000", Status: 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := r.DB().Exec(`INSERT INTO node_kernel(node_id, kernel_type, version, status, created_time, updated_time) VALUES(1, 'xray', 'latest', 'running', ?, ?)`, now, now).Error; err != nil {
+		t.Fatal(err)
+	}
+	kernelID := mustLastInsertID(t, r, "kernel")
+	if err := r.DB().Exec(`INSERT INTO node_inbound(kernel_id, node_id, name, protocol, listen, port, settings, created_time, updated_time)
+		VALUES(?, 1, 'vless', 'vless', '::', 443, '{"uuid":"00000000-0000-4000-8000-000000000000"}', ?, ?)`, kernelID, now, now).Error; err != nil {
+		t.Fatal(err)
+	}
+	s := &model.Subscription{
+		Name: "batch-sub", Kind: model.SubscriptionShare, Token: strings.Repeat("b", 32),
+		UUID: "22222222-2222-4222-8222-222222222222", Password: "pw",
+		SourceAll: 1, Enabled: 1, TrafficLimit: 1000, CreatedTime: now, UpdatedTime: now, TrafficSince: now,
+	}
+	if err := r.SaveSubscription(s); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	upBytes, downBytes := int64(300), int64(650)
+	wsSrv := setupLiveKernelStatusAgent(t, r, 1, secret, func(cmd cleanupAgentCommand) (bool, interface{}) {
+		if cmd.Type == "KernelStatus" {
+			mu.Lock()
+			defer mu.Unlock()
+			return true, map[string]interface{}{
+				"kernels":      []interface{}{},
+				"nftAvailable": true,
+				"epoch":        "e1",
+				"users": []map[string]interface{}{
+					{"id": s.ID, "dir": "up", "bytes": upBytes},
+					{"id": s.ID, "dir": "down", "bytes": downBytes},
+				},
+			}
+		}
+		return true, map[string]interface{}{}
+	})
+	n := newNotifier()
+	n.alertOnce("subflow:" + strconv.FormatInt(s.ID, 10) + ":warn")
+	n.alertOnce("subflow:" + strconv.FormatInt(s.ID, 10) + ":full")
+	h := &Handler{repo: r, wsServer: wsSrv, notifier: n}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/subscription/batch", bytes.NewBufferString(
+		`{"ids":[`+strconv.FormatInt(s.ID, 10)+`],"action":"reset-traffic"}`,
+	))
+	rec := httptest.NewRecorder()
+	h.subscriptionBatch(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("batch reset failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Next poll with unchanged counter stays 0/0 (pre-reset bytes settled into old cycle).
+	h.pollNodeKernels(1, false)
+	got, _ := r.GetSubscription(s.ID)
+	if got.UploadBytes != 0 || got.DownloadBytes != 0 {
+		t.Fatalf("expected 0/0 after batch reset poll, got %d/%d", got.UploadBytes, got.DownloadBytes)
+	}
+	// New traffic reaching 90% must trigger a fresh alert because subflow:<id>: was cleared.
+	if !n.alertOnce("subflow:" + strconv.FormatInt(s.ID, 10) + ":warn") {
+		t.Fatal("batch reset-traffic did not clear prior subflow alert state")
+	}
+}
+
+func TestSubscriptionViewFlagsUnmeteredNodes(t *testing.T) {
+	r, err := repo.Open(filepath.Join(t.TempDir(), "unmetered-view.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+
+	now := time.Now().UnixMilli()
+	nodes := []model.Node{
+		{ID: 1, Name: "kvm-ok", Secret: "s1", ServerIP: "198.51.100.1", Port: "30001", Status: 1},
+		{ID: 2, Name: "lite-node", Secret: "s2", ServerIP: "198.51.100.2", Port: "30002", Status: 1, ForwardMode: "lite"},
+		{ID: 3, Name: "lxc-nonft", Secret: "s3", ServerIP: "198.51.100.3", Port: "30003", Status: 1, StatsCapable: 1, NftError: "Operation not permitted"},
+	}
+	for i := range nodes {
+		if err := r.DB().Create(&nodes[i]).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec := func(q string, args ...interface{}) int64 {
+		if err := r.DB().Exec(q, args...).Error; err != nil {
+			t.Fatal(err)
+		}
+		return mustLastInsertID(t, r, "row")
+	}
+	kNormal := exec(`INSERT INTO node_kernel(node_id, kernel_type, version, status, created_time, updated_time) VALUES(1, 'xray', 'latest', 'running', ?, ?)`, now, now)
+	kLite := exec(`INSERT INTO node_kernel(node_id, kernel_type, version, status, created_time, updated_time) VALUES(2, 'xray', 'latest', 'running', ?, ?)`, now, now)
+	kLxcXray := exec(`INSERT INTO node_kernel(node_id, kernel_type, version, status, created_time, updated_time) VALUES(3, 'xray', 'latest', 'running', ?, ?)`, now, now)
+	kLxcSB := exec(`INSERT INTO node_kernel(node_id, kernel_type, version, status, created_time, updated_time) VALUES(3, 'singbox', 'latest', 'running', ?, ?)`, now, now)
+
+	inNormal := exec(`INSERT INTO node_inbound(kernel_id, node_id, name, protocol, listen, port, settings, created_time, updated_time) VALUES(?, 1, 'ok', 'vless', '::', 443, '{"uuid":"00000000-0000-4000-8000-000000000001"}', ?, ?)`, kNormal, now, now)
+	inLite := exec(`INSERT INTO node_inbound(kernel_id, node_id, name, protocol, listen, port, settings, created_time, updated_time) VALUES(?, 2, 'lite', 'vless', '::', 443, '{"uuid":"00000000-0000-4000-8000-000000000002"}', ?, ?)`, kLite, now, now)
+	inLxcXray := exec(`INSERT INTO node_inbound(kernel_id, node_id, name, protocol, listen, port, settings, created_time, updated_time) VALUES(?, 3, 'lxc-x', 'vless', '::', 443, '{"uuid":"00000000-0000-4000-8000-000000000003"}', ?, ?)`, kLxcXray, now, now)
+	inLxcSB := exec(`INSERT INTO node_inbound(kernel_id, node_id, name, protocol, listen, port, settings, created_time, updated_time) VALUES(?, 3, 'lxc-sb', 'vless', '::', 8443, '{"uuid":"00000000-0000-4000-8000-000000000004"}', ?, ?)`, kLxcSB, now, now)
+	_ = inNormal
+	_ = inLxcXray
+
+	g := &model.NodeGroup{Name: "all", SourceAll: 1, CreatedTime: now, UpdatedTime: now}
+	if err := r.SaveNodeGroup(g); err != nil {
+		t.Fatal(err)
+	}
+	s := &model.Subscription{
+		Name: "sub-view", Kind: model.SubscriptionShare, Token: strings.Repeat("v", 32),
+		UUID: "33333333-3333-4333-8333-333333333333", Password: "pw",
+		GroupIDs: repo.FormatGroupIDs([]int64{g.ID}), Enabled: 1, CreatedTime: now, UpdatedTime: now, TrafficSince: now,
+	}
+	if err := r.SaveSubscription(s); err != nil {
+		t.Fatal(err)
+	}
+	h := New(r, "secret")
+	c, err := h.loadSubContext()
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := h.subscriptionView(s, c, time.Now())
+	if len(view.UnmeteredIDs) != 2 || !containsInt64(view.UnmeteredIDs, inLite) || !containsInt64(view.UnmeteredIDs, inLxcSB) {
+		t.Fatalf("unmeteredIds = %v, want [%d, %d] (excluding normal=%d and stats-capable xray=%d)", view.UnmeteredIDs, inLite, inLxcSB, inNormal, inLxcXray)
+	}
+}

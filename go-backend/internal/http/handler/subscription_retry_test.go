@@ -1,8 +1,10 @@
 package handler
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/gorilla/websocket"
 	"go-backend/internal/security"
 	"go-backend/internal/store/model"
@@ -177,4 +179,104 @@ func TestApplySubscriptionKernelsPropagatesInboundLookupFailure(t *testing.T) {
 	if err := h.applyKernelsForInbounds([]int64{1}); !errors.Is(err, injected) {
 		t.Fatalf("lookup failure was acknowledged: %v", err)
 	}
+}
+
+func TestSubscriptionMutationsRetryAfterKernelFailure(t *testing.T) {
+	setup := func(t *testing.T, fail *atomic.Bool) (*cleanupAgent, int64) {
+		t.Helper()
+		fail.Store(true)
+		a := newSubscriptionRetryAgent(t, "KernelApply", fail)
+		h := a.h
+		k := &model.NodeKernel{NodeID: 1, KernelType: "xray", Version: "latest", Enabled: 1}
+		if err := h.repo.CreateNodeKernel(k); err != nil {
+			t.Fatal(err)
+		}
+		in := &model.NodeInbound{NodeID: 1, KernelID: k.ID, Name: "retry-in", Protocol: "trojan", Port: 443, Settings: `{"password":"owner-pw"}`, Enabled: 1}
+		if err := h.repo.DB().Create(in).Error; err != nil {
+			t.Fatal(err)
+		}
+		g := &model.NodeGroup{Name: "all", SourceAll: 1, CreatedTime: 1, UpdatedTime: 1}
+		if err := h.repo.SaveNodeGroup(g); err != nil {
+			t.Fatal(err)
+		}
+		s := &model.Subscription{
+			Name: "retry-sub", Kind: model.SubscriptionShare, Token: strings.Repeat("r", 32),
+			UUID: "11111111-1111-4111-8111-111111111111", Password: "initial-password",
+			GroupIDs: repo.FormatGroupIDs([]int64{g.ID}), Enabled: 1, AppliedActive: 1,
+		}
+		if err := h.repo.SaveSubscription(s); err != nil {
+			t.Fatal(err)
+		}
+		return a, s.ID
+	}
+
+	t.Run("subscriptionSave disable keeps AppliedActive pending until retry succeeds", func(t *testing.T) {
+		var fail atomic.Bool
+		a, subID := setup(t, &fail)
+		h := a.h
+		rec := httptest.NewRecorder()
+		h.subscriptionSave(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(
+			fmt.Sprintf(`{"id":%d,"enabled":false}`, subID),
+		)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("unexpected HTTP status: %d", rec.Code)
+		}
+		got, _ := h.repo.GetSubscription(subID)
+		if got.Enabled != 0 || got.AppliedActive != 1 {
+			t.Fatalf("save failure must keep AppliedActive=1 for retry, got enabled=%d applied=%d", got.Enabled, got.AppliedActive)
+		}
+		beforeRecover := len(a.commandsOfType("KernelApply"))
+		fail.Store(false)
+		h.syncSubscriptions(time.Now())
+		if after := len(a.commandsOfType("KernelApply")); after <= beforeRecover {
+			t.Fatalf("expected syncSubscriptions to retry disabled push: %d -> %d", beforeRecover, after)
+		}
+		got, _ = h.repo.GetSubscription(subID)
+		if got.AppliedActive != 0 {
+			t.Fatalf("expected AppliedActive=0 after retry, got %d", got.AppliedActive)
+		}
+	})
+
+	t.Run("subscriptionBatch disable retries via syncSubscriptions", func(t *testing.T) {
+		var fail atomic.Bool
+		a, subID := setup(t, &fail)
+		h := a.h
+		rec := httptest.NewRecorder()
+		h.subscriptionBatch(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(
+			fmt.Sprintf(`{"ids":[%d],"action":"disable"}`, subID),
+		)))
+		got, _ := h.repo.GetSubscription(subID)
+		if got.Enabled != 0 || got.AppliedActive != 1 {
+			t.Fatalf("batch disable failure must keep AppliedActive=1, got enabled=%d applied=%d", got.Enabled, got.AppliedActive)
+		}
+		fail.Store(false)
+		h.syncSubscriptions(time.Now())
+		got, _ = h.repo.GetSubscription(subID)
+		if got.AppliedActive != 0 {
+			t.Fatalf("expected AppliedActive=0 after batch retry, got %d", got.AppliedActive)
+		}
+	})
+
+	t.Run("subscriptionReset rotated credentials retry via syncSubscriptions", func(t *testing.T) {
+		var fail atomic.Bool
+		a, subID := setup(t, &fail)
+		h := a.h
+		rec := httptest.NewRecorder()
+		h.subscriptionReset(rec, httptest.NewRequest(http.MethodPost, "/", bytes.NewBufferString(
+			fmt.Sprintf(`{"id":%d}`, subID),
+		)))
+		got, _ := h.repo.GetSubscription(subID)
+		if got.Password == "initial-password" {
+			t.Fatal("reset did not rotate subscription password")
+		}
+		if got.AppliedActive != 0 {
+			t.Fatalf("failed credential push must mark AppliedActive=0 to force retry, got %d", got.AppliedActive)
+		}
+		fail.Store(false)
+		h.syncSubscriptions(time.Now())
+		got, _ = h.repo.GetSubscription(subID)
+		if got.AppliedActive != 1 {
+			t.Fatalf("expected AppliedActive=1 after reset retry, got %d", got.AppliedActive)
+		}
+	})
 }

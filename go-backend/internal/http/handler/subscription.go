@@ -306,20 +306,23 @@ func subOverQuota(s *model.Subscription) bool {
 	return s.TrafficLimit > 0 && subUsed(s) >= s.TrafficLimit
 }
 
+// resetAtInMonth returns midnight on day d of (y, m) in loc, clamped to that
+// month's last calendar day.
+func resetAtInMonth(y int, m time.Month, d int, loc *time.Location) time.Time {
+	last := time.Date(y, m+1, 0, 0, 0, 0, 0, loc).Day()
+	day := d
+	if day > last {
+		day = last
+	}
+	return time.Date(y, m, day, 0, 0, 0, 0, loc)
+}
+
 // lastResetAt is the most recent monthly reset moment at or before now for
 // reset day d (local time), clamped to the month's length.
 func lastResetAt(d int, now time.Time) time.Time {
-	at := func(y int, m time.Month) time.Time {
-		last := time.Date(y, m+1, 0, 0, 0, 0, 0, now.Location()).Day()
-		day := d
-		if day > last {
-			day = last
-		}
-		return time.Date(y, m, day, 0, 0, 0, 0, now.Location())
-	}
-	t := at(now.Year(), now.Month())
+	t := resetAtInMonth(now.Year(), now.Month(), d, now.Location())
 	if t.After(now) {
-		t = at(now.Year(), now.Month()-1)
+		t = resetAtInMonth(now.Year(), now.Month()-1, d, now.Location())
 	}
 	return t
 }
@@ -504,16 +507,19 @@ type subscriptionView struct {
 	GroupIDs []int64 `json:"groupIds"`
 	// SharedIDs are its groups' inbounds that can't carry per-user
 	// credentials (Snell, Shadowsocks, imported nodes).
-	SharedIDs  []int64     `json:"sharedIds"`
-	Options    subPipeline `json:"options"`
-	ExpireTime int64       `json:"expireTime"`
-	Enabled    bool        `json:"enabled"`
-	Active     bool        `json:"active"`
-	Remark     string      `json:"remark"`
-	Pinned     bool        `json:"pinned"`
-	Group      string      `json:"group"`
-	Tags       []string    `json:"tags"`
-	NodeCount  int         `json:"nodeCount"`
+	SharedIDs []int64 `json:"sharedIds"`
+	// UnmeteredIDs are managed multi-user inbounds on nodes that do not count
+	// per-subscription traffic (e.g. lite mode or missing nftables / Xray stats).
+	UnmeteredIDs []int64     `json:"unmeteredIds"`
+	Options      subPipeline `json:"options"`
+	ExpireTime   int64       `json:"expireTime"`
+	Enabled      bool        `json:"enabled"`
+	Active       bool        `json:"active"`
+	Remark       string      `json:"remark"`
+	Pinned       bool        `json:"pinned"`
+	Group        string      `json:"group"`
+	Tags         []string    `json:"tags"`
+	NodeCount    int         `json:"nodeCount"`
 	// Traffic (share subscriptions; bytes).
 	UploadBytes   int64 `json:"uploadBytes"`
 	DownloadBytes int64 `json:"downloadBytes"`
@@ -618,13 +624,30 @@ func (h *Handler) subscriptionViewWithIPStats(s *model.Subscription, c *subConte
 		byID[r.ID] = r
 	}
 	shared := []int64{}
+	unmetered := []int64{}
 	if isShare(s) {
 		for _, id := range ids {
 			row := byID[id]
 			if isExternalInbound(&row) {
 				shared = append(shared, id)
-			} else if in, err := inboundFromModel(row); err == nil && !in.SupportsUsers() {
+				continue
+			}
+			in, err := inboundFromModel(row)
+			if err != nil {
+				continue
+			}
+			if !in.SupportsUsers() {
 				shared = append(shared, id)
+				continue
+			}
+			if node := c.nodes[row.NodeID]; node != nil {
+				kernelType := ""
+				if k := c.kernels[row.KernelID]; k != nil {
+					kernelType = k.KernelType
+				}
+				if isLiteForwardMode(node.ForwardMode) || !meteredSSAllowed(node, kernelType) {
+					unmetered = append(unmetered, id)
+				}
 			}
 		}
 	}
@@ -639,7 +662,7 @@ func (h *Handler) subscriptionViewWithIPStats(s *model.Subscription, c *subConte
 	}
 	return subscriptionView{
 		ID: s.ID, Name: s.Name, Kind: s.Kind, Token: s.Token, Path: "/api/v1/open_api/sub/" + s.Token,
-		GroupIDs: groupIDs, SharedIDs: shared, Options: pipe,
+		GroupIDs: groupIDs, SharedIDs: shared, UnmeteredIDs: unmetered, Options: pipe,
 		ExpireTime: s.ExpireTime, Enabled: s.Enabled == 1, Active: subActive(s, now), Remark: s.Remark,
 		Pinned: s.Pinned == 1, Group: s.GroupName, Tags: parseSubscriptionTags(s.Tags),
 		NodeCount:   len(kernel.ApplySubOptions(h.subNodes(c, s), pipe.options())),
@@ -717,6 +740,7 @@ type subscriptionRequest struct {
 	Token            string  `json:"token,omitempty"`
 	Path             string  `json:"path,omitempty"`
 	SharedIDs        []int64 `json:"sharedIds,omitempty"`
+	UnmeteredIDs     []int64 `json:"unmeteredIds,omitempty"`
 	Active           bool    `json:"active,omitempty"`
 	NodeCount        int     `json:"nodeCount,omitempty"`
 	UploadBytes      int64   `json:"uploadBytes,omitempty"`
@@ -926,7 +950,11 @@ func (h *Handler) subscriptionSave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.UpdatedTime = now.UnixMilli()
-	s.AppliedActive = boolToInt(isShare(s) && subActive(s, now))
+	wantActive := boolToInt(isShare(s) && subActive(s, now))
+	isCreate := s.ID == 0
+	if isCreate {
+		s.AppliedActive = 0
+	}
 	if err := h.repo.SaveSubscription(s); err != nil {
 		response.WriteJSON(w, response.Err(-2, err.Error()))
 		return
@@ -935,7 +963,22 @@ func (h *Handler) subscriptionSave(w http.ResponseWriter, r *http.Request) {
 	if isShare(s) {
 		push = append(push, c.inboundIDs(s)...)
 	}
-	h.respondAfterSubPush(w, push, h.withUserName(h.subscriptionView(s, c, now), nil))
+	msg := "操作成功"
+	if len(push) == 0 {
+		if isShare(s) {
+			_ = h.repo.UpdateSubscriptionApplied(s.ID, wantActive)
+		}
+	} else if err := h.applyKernelsForInbounds(push); err != nil {
+		if isShare(s) && s.AppliedActive == wantActive {
+			// Ensure syncSubscriptions retries pushing updated groups/settings
+			// even if the active flag itself did not flip.
+			_ = h.repo.UpdateSubscriptionApplied(s.ID, 1-wantActive)
+		}
+		msg = "已保存，但下发到服务器失败: " + err.Error()
+	} else if isShare(s) {
+		_ = h.repo.UpdateSubscriptionApplied(s.ID, wantActive)
+	}
+	response.WriteJSON(w, response.R{Code: 0, Msg: msg, Data: h.withUserName(h.subscriptionView(s, c, now), nil), TS: time.Now().UnixMilli()})
 }
 
 func (h *Handler) respondAfterSubPush(w http.ResponseWriter, inboundIDs []int64, data interface{}) {
@@ -986,7 +1029,18 @@ func (h *Handler) subscriptionReset(w http.ResponseWriter, r *http.Request) {
 		response.WriteJSON(w, response.Err(-2, err.Error()))
 		return
 	}
-	h.respondAfterSubPush(w, push, h.withUserName(h.subscriptionView(s, c, time.Now()), nil))
+	now := time.Now()
+	msg := "操作成功"
+	if len(push) > 0 {
+		if err := h.applyKernelsForInbounds(push); err != nil {
+			if isShare(s) && subActive(s, now) {
+				// Force syncSubscriptions to retry pushing rotated credentials.
+				_ = h.repo.UpdateSubscriptionApplied(s.ID, 0)
+			}
+			msg = "已保存，但下发到服务器失败: " + err.Error()
+		}
+	}
+	response.WriteJSON(w, response.R{Code: 0, Msg: msg, Data: h.withUserName(h.subscriptionView(s, c, now), nil), TS: time.Now().UnixMilli()})
 }
 
 // resetSubscriptionLink gives a subscription a new token and credentials,
@@ -1015,14 +1069,20 @@ func (h *Handler) resetSubscriptionLink(s *model.Subscription) (*subContext, []i
 // nodes serving this subscription without re-entering syncSubscriptions, so a
 // traffic reset never leaks pre-reset unpolled bytes into the new cycle.
 func (h *Handler) pollSubscriptionNodes(c *subContext, s *model.Subscription) {
+	h.pollSubscriptionNodesWithSeen(c, s, make(map[int64]bool))
+}
+
+func (h *Handler) pollSubscriptionNodesWithSeen(c *subContext, s *model.Subscription, seen map[int64]bool) {
 	if h == nil || c == nil || s == nil || !isShare(s) {
 		return
+	}
+	if seen == nil {
+		seen = make(map[int64]bool)
 	}
 	byID := make(map[int64]model.NodeInbound, len(c.rows))
 	for _, row := range c.rows {
 		byID[row.ID] = row
 	}
-	seen := make(map[int64]bool)
 	for _, inboundID := range c.inboundIDs(s) {
 		row, ok := byID[inboundID]
 		if !ok || row.NodeID <= 0 || seen[row.NodeID] {
@@ -1237,11 +1297,12 @@ func (h *Handler) subscriptionOrder(w http.ResponseWriter, r *http.Request) {
 }
 
 type subscriptionBatchRequest struct {
-	IDs    []int64  `json:"ids"`
-	Action string   `json:"action"`
-	Days   int      `json:"days,omitempty"`
-	Group  string   `json:"group,omitempty"`
-	Tags   []string `json:"tags,omitempty"`
+	IDs      []int64  `json:"ids"`
+	Action   string   `json:"action"`
+	Days     int      `json:"days,omitempty"`
+	Group    string   `json:"group,omitempty"`
+	Tags     []string `json:"tags,omitempty"`
+	TZOffset *int     `json:"tzOffset,omitempty"`
 }
 
 // subscriptionBatch applies one operation across multiple subscriptions and
@@ -1308,7 +1369,17 @@ func (h *Handler) subscriptionBatch(w http.ResponseWriter, r *http.Request) {
 
 	now := time.Now()
 	nowMs := now.UnixMilli()
+	loc := now.Location()
+	if req.TZOffset != nil && *req.TZOffset >= -14*60 && *req.TZOffset <= 14*60 {
+		loc = time.FixedZone("", *req.TZOffset*60)
+	}
+	type appliedTarget struct {
+		id         int64
+		wantActive int
+	}
 	var push []int64
+	var appliedTargets []appliedTarget
+	polledNodes := make(map[int64]bool)
 	updated := 0
 	needsPush := false
 
@@ -1322,38 +1393,47 @@ func (h *Handler) subscriptionBatch(w http.ResponseWriter, r *http.Request) {
 			s.Enabled = 1
 			s.IPSuspendedUntil = 0
 			h.onlineIPStore().clearBreach(s.ID)
-			s.AppliedActive = boolToInt(isShare(s) && subActive(s, now))
+			if isShare(s) {
+				appliedTargets = append(appliedTargets, appliedTarget{id: s.ID, wantActive: boolToInt(subActive(s, now))})
+			}
 			needsPush = true
 		case "disable":
 			s.Enabled = 0
 			s.IPSuspendedUntil = 0
 			h.onlineIPStore().clearBreach(s.ID)
-			s.AppliedActive = 0
+			if isShare(s) {
+				appliedTargets = append(appliedTargets, appliedTarget{id: s.ID, wantActive: 0})
+			}
 			needsPush = true
 		case "unsuspend":
 			s.IPSuspendedUntil = 0
 			h.onlineIPStore().clearBreach(s.ID)
-			s.AppliedActive = boolToInt(isShare(s) && subActive(s, now))
+			if isShare(s) {
+				appliedTargets = append(appliedTargets, appliedTarget{id: s.ID, wantActive: boolToInt(subActive(s, now))})
+			}
 			needsPush = true
 		case "extend-days":
 			if s.ExpireTime > nowMs {
 				s.ExpireTime += int64(req.Days) * 86400 * 1000
 			} else {
-				endOfDay := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 0, now.Location())
+				localNow := now.In(loc)
+				endOfDay := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 23, 59, 59, 0, loc)
 				s.ExpireTime = endOfDay.AddDate(0, 0, req.Days).UnixMilli()
 			}
-			s.AppliedActive = boolToInt(isShare(s) && subActive(s, now))
+			if isShare(s) {
+				appliedTargets = append(appliedTargets, appliedTarget{id: s.ID, wantActive: boolToInt(subActive(s, now))})
+			}
 			needsPush = true
 		case "reset-traffic":
+			h.pollSubscriptionNodesWithSeen(c, s, polledNodes)
 			if err := h.repo.ResetSubscriptionTraffic(id, nowMs); err != nil {
 				response.WriteJSON(w, response.Err(-2, err.Error()))
 				return
 			}
-			updated++
-			needsPush = true
-			if isShare(s) {
-				push = append(push, c.inboundIDs(s)...)
+			if h.notifier != nil {
+				h.notifier.clearAlerts(fmt.Sprintf("subflow:%d:", id))
 			}
+			updated++
 			continue
 		case "pin":
 			s.Pinned = 1
@@ -1397,8 +1477,20 @@ func (h *Handler) subscriptionBatch(w http.ResponseWriter, r *http.Request) {
 	if req.Action == "reset-traffic" {
 		h.syncSubscriptions(now)
 	}
-	if needsPush && len(push) > 0 {
-		h.respondAfterSubPush(w, push, map[string]interface{}{"updated": updated})
+	if needsPush {
+		msg := "操作成功"
+		if len(push) == 0 {
+			for _, target := range appliedTargets {
+				_ = h.repo.UpdateSubscriptionApplied(target.id, target.wantActive)
+			}
+		} else if err := h.applyKernelsForInbounds(push); err != nil {
+			msg = "已保存，但下发到服务器失败: " + err.Error()
+		} else {
+			for _, target := range appliedTargets {
+				_ = h.repo.UpdateSubscriptionApplied(target.id, target.wantActive)
+			}
+		}
+		response.WriteJSON(w, response.R{Code: 0, Msg: msg, Data: map[string]interface{}{"updated": updated}, TS: time.Now().UnixMilli()})
 		return
 	}
 	response.WriteJSON(w, response.OK(map[string]interface{}{"updated": updated}))

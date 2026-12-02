@@ -261,3 +261,32 @@ func TestNodeEventFollowsGlobalWhenNodeIsMissing(t *testing.T) {
 		t.Fatal("missing node must keep the global selection")
 	}
 }
+
+func TestExpiryReminderFiresBothWarnAndExpired(t *testing.T) {
+	h, r, sent := setupNotifyHandler(t)
+	t0 := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	expAt := t0.Add(24 * time.Hour).UnixMilli()
+	s := model.Subscription{
+		Name: "share-exp", Kind: model.SubscriptionShare, Token: strings.Repeat("e", 32),
+		UUID: "11111111-1111-4111-8111-111111111111", Password: "pw",
+		SourceAll: 1, Enabled: 1, ExpireTime: expAt, CreatedTime: t0.UnixMilli(), UpdatedTime: t0.UnixMilli(),
+	}
+	if err := r.SaveSubscription(&s); err != nil {
+		t.Fatal(err)
+	}
+
+	h.checkUserReminders(t0)
+	h.checkUserReminders(t0.Add(time.Hour))
+	msgs := sent()
+	if len(msgs) != 1 || msgs[0].Title != "分享订阅即将到期" {
+		t.Fatalf("expected 1 pre-expiry warning, got %+v", msgs)
+	}
+
+	// Same ExpireTime after crossing expiry must fire the distinct expired alert once.
+	h.checkUserReminders(t0.Add(25 * time.Hour))
+	h.checkUserReminders(t0.Add(26 * time.Hour))
+	msgs = sent()
+	if len(msgs) != 2 || msgs[1].Title != "分享订阅已到期，已断开" {
+		t.Fatalf("expected second expired alert for same ExpireTime, got %+v", msgs)
+	}
+}

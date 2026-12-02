@@ -79,11 +79,13 @@ func parseGroupPipeline(raw string) groupPipeline {
 	return p
 }
 
-// subContext is what building subscriptions needs: the inbounds and the
-// node groups by id.
+// subContext is what building subscriptions needs: the inbounds, nodes,
+// kernels, and the node groups by id.
 type subContext struct {
-	rows   []model.NodeInbound
-	groups map[int64]*model.NodeGroup
+	rows    []model.NodeInbound
+	groups  map[int64]*model.NodeGroup
+	nodes   map[int64]*model.Node
+	kernels map[int64]*model.NodeKernel
 }
 
 func (h *Handler) loadSubContext() (*subContext, error) {
@@ -107,7 +109,23 @@ func (h *Handler) subContextFor(rows []model.NodeInbound) (*subContext, error) {
 	for i := range list {
 		groups[list[i].ID] = &list[i]
 	}
-	return &subContext{rows: rows, groups: groups}, nil
+	nodeList, err := h.repo.ListAllNodeModels()
+	if err != nil {
+		return nil, err
+	}
+	nodes := make(map[int64]*model.Node, len(nodeList))
+	for i := range nodeList {
+		nodes[nodeList[i].ID] = &nodeList[i]
+	}
+	kernelList, err := h.repo.ListAllNodeKernels()
+	if err != nil {
+		return nil, err
+	}
+	kernels := make(map[int64]*model.NodeKernel, len(kernelList))
+	for i := range kernelList {
+		kernels[kernelList[i].ID] = &kernelList[i]
+	}
+	return &subContext{rows: rows, groups: groups, nodes: nodes, kernels: kernels}, nil
 }
 
 // groupInboundIDs resolves a group's sources against the inbounds.

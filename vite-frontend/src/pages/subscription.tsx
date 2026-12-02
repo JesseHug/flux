@@ -1964,7 +1964,17 @@ export default function SubscriptionPage() {
     if (ids.length === 0) return;
     setBatchBusy(true);
     try {
-      const res = await batchSubscriptions({ ids, action, days, tags, group });
+      const res = await batchSubscriptions({
+        ids,
+        action,
+        days,
+        tags,
+        group,
+        tzOffset:
+          action === "extend-days"
+            ? -new Date().getTimezoneOffset()
+            : undefined,
+      });
 
       if (res.code !== 0) {
         toast.error(res.msg || "操作失败");
@@ -2719,6 +2729,13 @@ export default function SubscriptionPage() {
                           <p className="text-warning">
                             {detail.sharedIds.length}{" "}
                             个节点是共用凭据，停用后已导入的配置仍能连接
+                          </p>
+                        )}
+                        {(detail.unmeteredIds?.length ?? 0) > 0 && (
+                          <p className="text-warning">
+                            {detail.unmeteredIds!.length}{" "}
+                            个节点未启用流量计量（lite 模式或无 nftables
+                            权限），不计入订阅流量与限额
                           </p>
                         )}
                       </div>

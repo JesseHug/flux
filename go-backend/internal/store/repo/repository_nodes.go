@@ -71,6 +71,17 @@ func (r *Repository) UpdateNodeStatus(nodeID int64, status int) error {
 	}).Error
 }
 
+func (r *Repository) ListAllNodeModels() ([]model.Node, error) {
+	if r == nil || r.db == nil {
+		return nil, errors.New("repository not initialized")
+	}
+	var nodes []model.Node
+	if err := r.db.Order("id ASC").Find(&nodes).Error; err != nil {
+		return nil, err
+	}
+	return nodes, nil
+}
+
 // ─── List Methods (return map[string]interface{}) ────────────────────
 
 func (r *Repository) ListNodes() ([]map[string]interface{}, error) {

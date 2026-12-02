@@ -1054,6 +1054,7 @@ export interface SubscriptionItem {
   /** Node groups it lists, in order. */
   groupIds: number[];
   sharedIds: number[];
+  unmeteredIds?: number[];
   options: SubPipeline;
   expireTime: number;
   enabled: boolean;
@@ -1150,6 +1151,7 @@ export const batchSubscriptions = (data: {
   days?: number;
   group?: string;
   tags?: string[];
+  tzOffset?: number;
 }) => Network.post<{ updated: number }>("/subscription/batch", data);
 export const resetSubscription = (id: number) =>
   Network.post<SubscriptionItem>("/subscription/reset", { id });

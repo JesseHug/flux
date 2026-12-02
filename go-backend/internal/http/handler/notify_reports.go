@@ -103,12 +103,14 @@ func (h *Handler) checkUserReminders(now time.Time) {
 				h.notifier.clearAlerts(flowKey)
 			}
 			if u.ExpTime > 0 && time.UnixMilli(u.ExpTime).Sub(now) <= window {
-				if h.notifier.alertOnce(fmt.Sprintf("exp:%d:%d", u.ID, u.ExpTime)) {
-					text, expired := expiryText(u.ExpTime, now)
-					title := "用户即将到期"
-					if expired {
-						title = "用户已到期"
-					}
+				text, expired := expiryText(u.ExpTime, now)
+				stage := "warn"
+				title := "用户即将到期"
+				if expired {
+					stage = "expired"
+					title = "用户已到期"
+				}
+				if h.notifier.alertOnce(fmt.Sprintf("exp:%d:%d:%s", u.ID, u.ExpTime, stage)) {
 					h.notify(notifyEventUserQuota, title, fmt.Sprintf("用户：%s\n到期：%s", u.User, text))
 				}
 			}
@@ -122,13 +124,15 @@ func (h *Handler) checkUserReminders(now time.Time) {
 			if !isShare(&s) || s.Enabled != 1 || s.ExpireTime == 0 || time.UnixMilli(s.ExpireTime).Sub(now) > window {
 				continue
 			}
-			if !h.notifier.alertOnce(fmt.Sprintf("sub:%d:%d", s.ID, s.ExpireTime)) {
-				continue
-			}
 			text, expired := expiryText(s.ExpireTime, now)
+			stage := "warn"
 			title := "分享订阅即将到期"
 			if expired {
+				stage = "expired"
 				title = "分享订阅已到期，已断开"
+			}
+			if !h.notifier.alertOnce(fmt.Sprintf("sub:%d:%d:%s", s.ID, s.ExpireTime, stage)) {
+				continue
 			}
 			h.notify(notifyEventUserQuota, title, fmt.Sprintf("订阅：%s\n到期：%s", s.Name, text))
 		}

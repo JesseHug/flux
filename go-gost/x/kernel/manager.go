@@ -87,7 +87,7 @@ func Default() *Manager {
 }
 
 func NewManager(baseDir string) *Manager {
-	return &Manager{
+	m := &Manager{
 		baseDir:     baseDir,
 		instances:   make(map[string]*instance),
 		nft:         newNftCounters(baseDir),
@@ -97,6 +97,8 @@ func NewManager(baseDir string) *Manager {
 		statsTotals: make(map[userCounterKey]int64),
 		statsStop:   make(chan struct{}),
 	}
+	m.loadStatsState()
+	return m
 }
 
 func (m *Manager) statePath() string { return filepath.Join(m.baseDir, "state.json") }
@@ -743,6 +745,7 @@ func (m *Manager) Status(logsFor string) Status {
 // counters, whitelists and port hopping would otherwise outlive the agent.
 func (m *Manager) Uninstall() error {
 	m.Shutdown()
+	_ = os.Remove(m.statsPath())
 	return m.nft.removeTables()
 }
 
