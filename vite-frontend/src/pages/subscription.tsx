@@ -3071,8 +3071,3 @@ function nameMatcher(expr: string): ((name: string) => boolean) | null {
     return words.some((w) => lower.includes(w));
   };
 }
-const lower = name.toLowerCase();
-
-return words.some((w) => lower.includes(w));
-  };
-}
