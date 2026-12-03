@@ -515,8 +515,8 @@ func TestUserTunnelSaveIgnoresDeletedSpeedLimitContract(t *testing.T) {
 	tunnelID := mustLastInsertID(t, repo, "user-tunnel-missing-speed-tunnel")
 
 	if err := repo.DB().Exec(`
-		INSERT INTO speed_limit(name, speed, tunnel_id, tunnel_name, created_time, updated_time, status)
-		VALUES(?, ?, NULL, NULL, ?, NULL, ?)
+		INSERT INTO speed_limit(name, speed, created_time, updated_time, status)
+		VALUES(?, ?, ?, NULL, ?)
 	`, "user-tunnel-missing-speed-limit", 2048, now, 1).Error; err != nil {
 		t.Fatalf("insert speed limit: %v", err)
 	}
@@ -637,16 +637,16 @@ func TestForwardSpeedIDWriteAndClearContracts(t *testing.T) {
 	}
 
 	if err := repo.DB().Exec(`
-		INSERT INTO speed_limit(name, speed, tunnel_id, tunnel_name, created_time, updated_time, status)
-		VALUES(?, ?, NULL, NULL, ?, NULL, ?)
+		INSERT INTO speed_limit(name, speed, created_time, updated_time, status)
+		VALUES(?, ?, ?, NULL, ?)
 	`, "forward-speed-limit-a", 2048, now, 1).Error; err != nil {
 		t.Fatalf("insert speed limit a: %v", err)
 	}
 	speedIDA := mustLastInsertID(t, repo, "forward-speed-limit-a")
 
 	if err := repo.DB().Exec(`
-		INSERT INTO speed_limit(name, speed, tunnel_id, tunnel_name, created_time, updated_time, status)
-		VALUES(?, ?, NULL, NULL, ?, NULL, ?)
+		INSERT INTO speed_limit(name, speed, created_time, updated_time, status)
+		VALUES(?, ?, ?, NULL, ?)
 	`, "forward-speed-limit-b", 4096, now, 1).Error; err != nil {
 		t.Fatalf("insert speed limit b: %v", err)
 	}
@@ -768,8 +768,8 @@ func TestForwardUpdateIgnoresDeletedSpeedLimitContract(t *testing.T) {
 	}
 
 	if err := repo.DB().Exec(`
-		INSERT INTO speed_limit(name, speed, tunnel_id, tunnel_name, created_time, updated_time, status)
-		VALUES(?, ?, NULL, NULL, ?, NULL, ?)
+		INSERT INTO speed_limit(name, speed, created_time, updated_time, status)
+		VALUES(?, ?, ?, NULL, ?)
 	`, "forward-update-missing-speed-limit", 2048, now, 1).Error; err != nil {
 		t.Fatalf("insert speed limit: %v", err)
 	}
@@ -1303,9 +1303,9 @@ func TestNonAdminCannotSetSpeedIdOrPort(t *testing.T) {
 	}
 
 	if err := repo.DB().Exec(`
-		INSERT INTO speed_limit(name, speed, tunnel_id, tunnel_name, created_time, updated_time, status)
-		VALUES(?, ?, ?, ?, ?, ?, 1)
-	`, "perm-speed-limit", 2048, tunnelID, "perm-tunnel", now, now).Error; err != nil {
+		INSERT INTO speed_limit(name, speed, created_time, updated_time, status)
+		VALUES(?, ?, ?, ?, 1)
+	`, "perm-speed-limit", 2048, now, now).Error; err != nil {
 		t.Fatalf("insert speed limit: %v", err)
 	}
 	speedID := mustLastInsertID(t, repo, "perm-speed-limit")

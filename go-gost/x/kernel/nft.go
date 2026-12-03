@@ -330,7 +330,7 @@ func nftScript(rules []counterRule, guards map[int64]allowGuard, hops []hopRule,
 		fmt.Fprintf(&b, "\t\t%s dport %d counter name %s\n", r.Proto, r.Port, r.name("in"))
 	}
 	for _, id := range users {
-		fmt.Fprintf(&b, "\t\tct mark 0x%08x counter name %s\n", userMarkBase|id, userCounterName("down", id))
+		fmt.Fprintf(&b, "\t\tct direction reply ct mark 0x%08x counter name %s\n", userMarkBase|id, userCounterName("down", id))
 	}
 	b.WriteString("\t}\n\tchain output {\n\t\ttype filter hook output priority -150; policy accept;\n")
 	for _, r := range rules {

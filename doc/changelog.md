@@ -4,6 +4,23 @@
 
 完整的提交记录见 [GitHub Releases](https://github.com/JesseHug/flux/releases)。
 
+## 3.6.9
+
+2026-12-04
+
+- **订阅流量统计精度修复与全场景加固**：
+  - **修复 `nftables` 入站方向重复计数**：`flux-agent` 的 `input` 链订阅用户计数规则补充 `ct direction reply`，避免客户端上行请求包同时命中 `ct mark` 导致下行流量重复统计
+  - **修复 Xray `StatsService` 并发排空竞态**：`flux-agent` 为 `drainStatsAddr` 增加互斥锁（`statsDrainMu`），避免内核重载与周期轮询并发拉取 `reset=true` 计数器时丢数据
+  - **精简 VPS 自动回退 Xray `StatsService`**：无 `nftables` 可用时（任意 `nftError` 非空，包括未安装 `nft` 命令的环境），只要节点非 `lite` 模式且支持 `StatsCapable`，即自动启用 Xray `StatsService` 计量，并为 `kernel_stats` 与 `kernel` 拆分独立的防乱序计数序列号
+  - **节点组编辑页无计量提示**：`/node/list` 暴露 `statsCapable`，在节点组编辑弹窗对无法计入订阅流量的入站显式展示「不计入订阅流量」提示
+- **入站编辑、备份恢复与界面完善**：
+  - **恢复 uTLS 客户端指纹（`fingerprint`）选择器**：在托管入站编辑弹窗的 TLS（非 Hysteria2 / TUIC / Naive）、Reality 与 ShadowTLS v3 设置中恢复客户端指纹下拉选择
+  - **修复 `inbound/update` 端口重随机与字段回传**：保存 `realityNoSteal` 入站时保留原 `RealityFallbackPort`；`/inbound/update` 补齐 `muxPort` 与 `certPemSet` 只读视图字段兼容
+  - **补全备份导出/导入字段**：补全节点 `ExtraIPs`、`ForwardMode`、`SSHConfig`，用户 `MaxConn`，以及转发/隧道链的 `MaxConn`、`InIP`、`ConnectIP` 导出与恢复，并在订阅备份恢复时保留流量计数器基线
+- **历史遗留字段与代码清理**：
+  - 彻底移除已废弃的商业授权配置项（`is_commercial`、`license_key` 等）、`SpeedLimit.TunnelID` / `TunnelName`、订阅顶层旧节点处理与旧正则链式字段（`chainLanding` / `chainRelay`）、`Subscription.Kind`（`own`/`share`）、`SubUser` 表及旧直接来源列，统一全部订阅走节点组与独立凭据体系；清理前端 `SpeedLimitApiItem` 无效字段并补齐 `InboundMutationPayload.tags`
+- **升级**：需要升级面板端，并建议将节点 `flux-agent` 升级到 `3.6.9`（包含 `nftables` `ct direction reply` 精确方向计数修复与 Xray `StatsService` 并发排空互斥保护）
+
 ## 3.6.8
 
 2026-12-03

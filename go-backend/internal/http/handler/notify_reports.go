@@ -118,10 +118,10 @@ func (h *Handler) checkUserReminders(now time.Time) {
 	}
 	if subs, err := h.repo.ListSubscriptions(); err == nil {
 		for _, s := range subs {
-			if isShare(&s) && s.Enabled == 1 {
+			if s.Enabled == 1 {
 				h.checkSubQuota(&s)
 			}
-			if !isShare(&s) || s.Enabled != 1 || s.ExpireTime == 0 || time.UnixMilli(s.ExpireTime).Sub(now) > window {
+			if s.Enabled != 1 || s.ExpireTime == 0 || time.UnixMilli(s.ExpireTime).Sub(now) > window {
 				continue
 			}
 			text, expired := expiryText(s.ExpireTime, now)
@@ -239,9 +239,6 @@ func (h *Handler) dailyReportText(now time.Time) string {
 	if subs, err := h.repo.ListSubscriptions(); err == nil {
 		active, soon, total := 0, 0, 0
 		for i := range subs {
-			if !isShare(&subs[i]) {
-				continue
-			}
 			total++
 			if subActive(&subs[i], now) {
 				active++

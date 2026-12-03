@@ -1,40 +1,20 @@
 package model
 
-const (
-	// SubscriptionOwn used the owner's credentials; such rows are converted
-	// to SubscriptionShare on startup.
-	SubscriptionOwn = "own"
-	// SubscriptionShare (every subscription now): own credentials, cut off when
-	// disabled or expired.
-	SubscriptionShare = "share"
-)
-
-// Subscription is one subscription link: which inbounds it draws from and
-// how the node list is processed (see kernel.SubOptions). Flag columns
-// default to 0: GORM replaces a zero value with the column default on
+// Subscription is one subscription link: which node groups it draws from and
+// how the chain, rules, and templates are applied (see kernel.SubOptions). Flag
+// columns default to 0: GORM replaces a zero value with the column default on
 // create, so a default of 1 could never be saved as false.
 type Subscription struct {
 	ID    int64  `gorm:"primaryKey;autoIncrement"`
 	Name  string `gorm:"type:varchar(100);not null"`
-	Kind  string `gorm:"type:varchar(10);not null;default:'own'"`
 	Token string `gorm:"type:varchar(64);not null;uniqueIndex"`
-	// UUID / Password are the credentials of a share subscription.
+	// UUID / Password are the subscription's per-user credentials.
 	UUID     string `gorm:"column:uuid;type:varchar(36);not null;default:''"`
 	Password string `gorm:"type:varchar(64);not null;default:''"`
-	// SourceAll includes every enabled inbound (new ones too); otherwise
-	// InboundIDs (comma separated) lists them.
-	SourceAll  int    `gorm:"column:source_all;not null;default:0"`
-	InboundIDs string `gorm:"column:inbound_ids;type:text;not null;default:''"`
-	// SourceIDs (comma separated) adds every node of these remote sources,
-	// including ones a later refresh brings.
-	SourceIDs string `gorm:"column:source_ids;type:text;not null;default:''"`
 	// GroupIDs (comma separated, in order) are the node groups whose nodes
-	// the subscription lists. SourceAll / InboundIDs / SourceIDs and the
-	// node processing in Options are what older versions used; on upgrade
-	// they became one node group each and are kept only for a downgrade.
+	// the subscription lists.
 	GroupIDs string `gorm:"column:group_ids;type:text;not null;default:''"`
-	// Options is the JSON pipeline: the chain, rules and templates (and,
-	// before node groups, the node processing).
+	// Options is the JSON pipeline: the chain, rules and templates.
 	Options string `gorm:"type:text;not null;default:''"`
 	// ExpireTime is unix ms; 0 never expires.
 	ExpireTime int64 `gorm:"column:expire_time;not null;default:0"`

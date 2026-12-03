@@ -374,7 +374,12 @@ func TestSubscriptionRulesQX(t *testing.T) {
 }
 
 func TestSubscriptionRulesShadowrocket(t *testing.T) {
-	chain := SubOptions{Rules: true, RuleGroups: allRuleGroupKeys(), ChainLanding: "落地", ChainRelay: "中转"}
+	chain := SubOptions{
+		Rules:             true,
+		RuleGroups:        allRuleGroupKeys(),
+		ChainLandingNames: []string{"美国 落地 01", "美国 落地 02"},
+		ChainRelayNames:   []string{"香港 中转"},
+	}
 	body, _, _ := Subscription(FormatShadowrocket, chainEndpoints(), chain)
 	var cfg struct {
 		Proxies []struct {

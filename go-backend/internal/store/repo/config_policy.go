@@ -17,16 +17,11 @@ var publicConfigKeys = map[string]struct{}{
 	"app_bg_image_light":  {},
 	"app_bg_image_dark":   {},
 	"cloudflare_site_key": {},
-	"is_commercial":       {},
 	"hide_footer_brand":   {},
 }
 
 var sensitiveConfigKeys = map[string]struct{}{
 	"jwt_secret":            {},
-	"license_key":           {},
-	"license_expiry":        {},
-	"license_machine_id":    {},
-	"machine_fingerprint":   {},
 	"cloudflare_secret_key": {},
 	"node_sub_token":        {},
 	"github_oauth_secret":   {},
@@ -40,12 +35,7 @@ var sensitiveConfigKeys = map[string]struct{}{
 }
 
 var systemManagedConfigKeys = map[string]struct{}{
-	"license_key":         {},
-	"license_expiry":      {},
-	"license_machine_id":  {},
-	"is_commercial":       {},
-	"machine_fingerprint": {},
-	"node_sub_token":      {},
+	"node_sub_token": {},
 	// Gist backup settings and state: set through their own endpoints and
 	// left out of backups, so restoring one keeps the current settings.
 	"gist_token":          {},

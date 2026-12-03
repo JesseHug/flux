@@ -74,6 +74,16 @@ func (r *Repository) exportInbounds() (*model.InboundsBackup, error) {
 			Epoch: c.Epoch, Bytes: c.Bytes,
 		})
 	}
+	var subCounters []model.SubscriptionCounter
+	if err := r.db.Order("node_id ASC, subscription_id ASC, direction ASC").Find(&subCounters).Error; err != nil {
+		return nil, err
+	}
+	for _, sc := range subCounters {
+		out.SubscriptionCounters = append(out.SubscriptionCounters, model.SubscriptionCounterBackup{
+			NodeID: sc.NodeID, SubscriptionID: sc.SubscriptionID, Direction: sc.Direction,
+			Epoch: sc.Epoch, Bytes: sc.Bytes,
+		})
+	}
 	var sources []model.RemoteSource
 	if err := r.db.Order("id ASC").Find(&sources).Error; err != nil {
 		return nil, err
@@ -109,8 +119,8 @@ func (r *Repository) exportInbounds() (*model.InboundsBackup, error) {
 	}
 	for _, sub := range subs {
 		out.Subscriptions = append(out.Subscriptions, model.SubscriptionBackup{
-			ID: sub.ID, Name: sub.Name, Kind: sub.Kind, Token: sub.Token, UUID: sub.UUID, Password: sub.Password,
-			SourceAll: sub.SourceAll, InboundIDs: sub.InboundIDs, SourceIDs: sub.SourceIDs, GroupIDs: sub.GroupIDs, Options: sub.Options, ExpireTime: sub.ExpireTime,
+			ID: sub.ID, Name: sub.Name, Token: sub.Token, UUID: sub.UUID, Password: sub.Password,
+			GroupIDs: sub.GroupIDs, Options: sub.Options, ExpireTime: sub.ExpireTime,
 			Enabled: sub.Enabled, Remark: sub.Remark, Pinned: sub.Pinned, GroupName: sub.GroupName, Tags: sub.Tags, Inx: sub.Inx, CreatedTime: sub.CreatedTime,
 			UploadBytes: sub.UploadBytes, DownloadBytes: sub.DownloadBytes, TrafficLimit: sub.TrafficLimit,
 			ResetDay: sub.ResetDay, TrafficResetTime: sub.TrafficResetTime, TrafficSince: sub.TrafficSince,
@@ -338,13 +348,13 @@ func importInbounds(tx *gorm.DB, b *model.InboundsBackup, now int64) (int, error
 	// AppliedActive starts at 0 so the expiry loop pushes the active share
 	// subscriptions to the kernels.
 	subs := append([]model.SubscriptionBackup(nil), b.Subscriptions...)
-	for _, u := range b.Users {
-		subs = append(subs, model.SubscriptionBackup{
-			Name: u.Name, Kind: model.SubscriptionShare, Token: u.Token, UUID: u.UUID, Password: u.Password,
-			InboundIDs: u.InboundIDs, ExpireTime: u.ExpireTime, Enabled: u.Enabled, Remark: u.Remark,
-			CreatedTime: u.CreatedTime,
-		})
+	subIDMap := make(map[int64]int64, len(subs))
+	var deferred []struct {
+		srcID int64
+		item  model.Subscription
 	}
+	// Pass 1: update token matches and claim every unoccupied backed-up ID
+	// first so an earlier colliding subscription cannot steal a later one's ID.
 	for _, sb := range subs {
 		if sb.Token == "" {
 			continue
@@ -355,24 +365,77 @@ func importInbounds(tx *gorm.DB, b *model.InboundsBackup, now int64) (int, error
 			return 0, res.Error
 		}
 		item := model.Subscription{
-			Name: sb.Name, Kind: sb.Kind, Token: sb.Token, UUID: sb.UUID, Password: sb.Password,
-			SourceAll: sb.SourceAll, InboundIDs: sb.InboundIDs, SourceIDs: sb.SourceIDs, GroupIDs: sb.GroupIDs, Options: sb.Options, ExpireTime: sb.ExpireTime,
+			Name: sb.Name, Token: sb.Token, UUID: sb.UUID, Password: sb.Password,
+			GroupIDs: sb.GroupIDs, Options: sb.Options, ExpireTime: sb.ExpireTime,
 			Enabled: sb.Enabled, Remark: sb.Remark, Pinned: sb.Pinned, GroupName: sb.GroupName, Tags: sb.Tags, Inx: sb.Inx, CreatedTime: sb.CreatedTime, UpdatedTime: now,
 			UploadBytes: sb.UploadBytes, DownloadBytes: sb.DownloadBytes, TrafficLimit: sb.TrafficLimit,
 			ResetDay: sb.ResetDay, TrafficResetTime: sb.TrafficResetTime, TrafficSince: sb.TrafficSince,
 			MaxOnlineIPs: sb.MaxOnlineIPs, IPAction: sb.IPAction, IPSuspendMinutes: sb.IPSuspendMinutes, MaxPullIPs: sb.MaxPullIPs,
 			UserID: sb.UserID,
 		}
-		// Every subscription has its own credentials (older backups may
-		// carry owner-credential ones).
-		item.Kind = model.SubscriptionShare
 		if item.UUID == "" || item.Password == "" {
 			item.UUID, item.Password = subscriptionCredentials()
 		}
 		if res.RowsAffected > 0 {
 			item.ID = existing.ID
+			if err := tx.Save(&item).Error; err != nil {
+				return 0, err
+			}
+			if sb.ID > 0 {
+				subIDMap[sb.ID] = item.ID
+			}
+			continue
 		}
-		if err := tx.Save(&item).Error; err != nil {
+		if sb.ID > 0 {
+			var occupied int64
+			if err := tx.Model(&model.Subscription{}).Where("id = ?", sb.ID).Count(&occupied).Error; err != nil {
+				return 0, err
+			}
+			if occupied == 0 {
+				item.ID = sb.ID
+				if err := tx.Create(&item).Error; err != nil {
+					return 0, err
+				}
+				subIDMap[sb.ID] = item.ID
+				continue
+			}
+		}
+		deferred = append(deferred, struct {
+			srcID int64
+			item  model.Subscription
+		}{srcID: sb.ID, item: item})
+	}
+	// Pass 2: insert remaining subscriptions whose original ID was occupied.
+	for _, d := range deferred {
+		if err := tx.Create(&d.item).Error; err != nil {
+			return 0, err
+		}
+		if d.srcID > 0 {
+			subIDMap[d.srcID] = d.item.ID
+		}
+	}
+	// Restore per-subscription counter baselines so restored panels do not
+	// double-count live node counters from before backup.
+	for _, sc := range b.SubscriptionCounters {
+		subID := subIDMap[sc.SubscriptionID]
+		if subID == 0 {
+			var count int64
+			if err := tx.Model(&model.Subscription{}).Where("id = ?", sc.SubscriptionID).Count(&count).Error; err != nil {
+				return 0, err
+			}
+			if count == 0 {
+				continue
+			}
+			subID = sc.SubscriptionID
+		}
+		row := model.SubscriptionCounter{
+			NodeID: sc.NodeID, SubscriptionID: subID, Direction: sc.Direction,
+			Epoch: sc.Epoch, Bytes: sc.Bytes, UpdatedTime: now,
+		}
+		if err := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "node_id"}, {Name: "subscription_id"}, {Name: "direction"}},
+			DoUpdates: clause.AssignmentColumns([]string{"epoch", "bytes", "updated_time"}),
+		}).Create(&row).Error; err != nil {
 			return 0, err
 		}
 	}

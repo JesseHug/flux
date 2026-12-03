@@ -412,7 +412,7 @@ func (h *Handler) enforceSubscriptionIPLimits(now time.Time) {
 
 	for i := range subs {
 		s := &subs[i]
-		if !isShare(s) || s.MaxOnlineIPs <= 0 || !subActive(s, now) {
+		if s.MaxOnlineIPs <= 0 || !subActive(s, now) {
 			store.clearBreach(s.ID)
 			continue
 		}

@@ -141,6 +141,7 @@ func (r *Repository) ListNodes() ([]map[string]interface{}, error) {
 			"latencyTargets":          n.LatencyTargets,
 			"notifyEvents":            n.NotifyEvents,
 			"nftError":                n.NftError,
+			"statsCapable":            n.StatsCapable == 1,
 		})
 	}
 	return items, nil

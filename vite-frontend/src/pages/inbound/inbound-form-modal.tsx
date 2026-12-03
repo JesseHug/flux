@@ -33,6 +33,7 @@ import {
   ssSubscriptionUsersAllowed,
   toPayload,
   usernameProtocols,
+  UTLS_FINGERPRINT_OPTIONS,
   uuidProtocols,
   visionAllowed,
   vlessEncAllowed,
@@ -171,6 +172,31 @@ export function InboundFormModal({
   const transports = pCap?.transports ?? [];
   const securities =
     transports.find((t) => t.type === form.transportType)?.securities ?? [];
+
+  const fingerprintValue = form.fingerprint.trim() || "chrome";
+  const fingerprintOptions = UTLS_FINGERPRINT_OPTIONS.some(
+    (opt) => opt.key === fingerprintValue,
+  )
+    ? UTLS_FINGERPRINT_OPTIONS
+    : [
+        ...UTLS_FINGERPRINT_OPTIONS,
+        { key: fingerprintValue, label: fingerprintValue },
+      ];
+  const renderFingerprintSelect = () => (
+    <Select
+      label="客户端指纹 (uTLS)"
+      selectedKeys={[fingerprintValue]}
+      onSelectionChange={(keys) =>
+        set("fingerprint", String(Array.from(keys)[0] ?? "chrome"))
+      }
+    >
+      {fingerprintOptions.map((opt) => (
+        <SelectItem key={opt.key} textValue={opt.label}>
+          {opt.label}
+        </SelectItem>
+      ))}
+    </Select>
+  );
 
   // Reality / ShadowTLS borrow a public site's name; it must never leak into
   // a TLS SNI (a self-signed cert would be issued for it), and vice versa.
@@ -905,7 +931,19 @@ export function InboundFormModal({
                       </div>
                     )}
                     {form.protocol !== "hysteria2" &&
-                      form.protocol !== "tuic" && (
+                      form.protocol !== "tuic" &&
+                      (form.protocol !== "naive" ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <Input
+                            label="ALPN（可选）"
+                            placeholder="h2,http/1.1"
+                            value={form.alpn}
+                            variant="bordered"
+                            onChange={(e) => set("alpn", e.target.value)}
+                          />
+                          {renderFingerprintSelect()}
+                        </div>
+                      ) : (
                         <Input
                           label="ALPN（可选）"
                           placeholder="h2,http/1.1"
@@ -913,7 +951,7 @@ export function InboundFormModal({
                           variant="bordered"
                           onChange={(e) => set("alpn", e.target.value)}
                         />
-                      )}
+                      ))}
                   </div>
                 )}
 
@@ -1606,6 +1644,7 @@ export function InboundFormModal({
                             }
                           />
                         </div>
+                        {renderFingerprintSelect()}
                         {form.kernelType === "xray" && (
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <Input
@@ -1693,6 +1732,7 @@ export function InboundFormModal({
                             }
                           />
                         </div>
+                        {renderFingerprintSelect()}
                       </div>
                     )}
 

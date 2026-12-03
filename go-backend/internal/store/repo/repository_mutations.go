@@ -957,8 +957,6 @@ func (r *Repository) CreateSpeedLimit(name string, speed int, now int64, status 
 	sl := model.SpeedLimit{
 		Name:        name,
 		Speed:       speed,
-		TunnelID:    sql.NullInt64{Int64: 0, Valid: false},
-		TunnelName:  sql.NullString{String: "", Valid: false},
 		CreatedTime: now,
 		UpdatedTime: sql.NullInt64{Int64: now, Valid: true},
 		Status:      status,
@@ -974,11 +972,9 @@ func (r *Repository) UpdateSpeedLimit(id int64, name string, speed int, status i
 		return errors.New("repository not initialized")
 	}
 	updates := map[string]interface{}{
-		"name":        name,
-		"speed":       speed,
-		"status":      status,
-		"tunnel_id":   nil,
-		"tunnel_name": nil,
+		"name":   name,
+		"speed":  speed,
+		"status": status,
 		"updated_time": sql.NullInt64{
 			Int64: now,
 			Valid: true,

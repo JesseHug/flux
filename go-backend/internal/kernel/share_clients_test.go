@@ -75,7 +75,10 @@ func TestQXList(t *testing.T) {
 	}
 }
 
-var chainOpts2 = SubOptions{ChainLanding: "落地", ChainRelay: "中转"}
+var chainOpts2 = SubOptions{
+	ChainLandingNames: []string{"美国 落地"},
+	ChainRelayNames:   []string{"香港 中转 1", "香港 中转 2"},
+}
 
 func TestShadowrocketChain(t *testing.T) {
 	eps := clientEndpoints(t)

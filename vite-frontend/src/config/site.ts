@@ -18,13 +18,7 @@ const PUBLIC_BRAND_CONFIG_KEYS = [
   "app_bg_image_dark",
   "hide_footer_brand",
 ] as const;
-const SENSITIVE_CONFIG_KEYS = new Set([
-  "jwt_secret",
-  "license_key",
-  "license_machine_id",
-  "machine_fingerprint",
-  "cloudflare_secret_key",
-]);
+const SENSITIVE_CONFIG_KEYS = new Set(["jwt_secret", "cloudflare_secret_key"]);
 const GITHUB_REPO =
   import.meta.env.VITE_GITHUB_REPO || "https://github.com/JesseHug/flux";
 

@@ -136,17 +136,16 @@ func TestExportAllOmitsSensitiveConfigs(t *testing.T) {
 	}
 	defer r.Close()
 
-	seedConfig(t, r, "app_name", "FLYX")
+	seedConfig(t, r, "app_name", "FLUX")
 	seedConfig(t, r, "app_logo", "logo")
 	seedConfig(t, r, "app_favicon", "favicon")
 	seedConfig(t, r, "app_bg_image", "bg")
 	seedConfig(t, r, "cloudflare_site_key", "site-key")
 	seedConfig(t, r, "jwt_secret", "jwt-secret")
-	seedConfig(t, r, "license_key", "license-secret")
-	seedConfig(t, r, "license_expiry", "2030-01-02T00:00:00.000Z")
-	seedConfig(t, r, "license_machine_id", "machine-id")
-	seedConfig(t, r, "is_commercial", "true")
-	seedConfig(t, r, "machine_fingerprint", "machine-fingerprint")
+	seedConfig(t, r, "gist_token", "gist-secret")
+	seedConfig(t, r, "gist_password", "gist-pass")
+	seedConfig(t, r, "gist_id", "gist-id")
+	seedConfig(t, r, "node_sub_token", "node-sub-secret")
 	seedConfig(t, r, "cloudflare_secret_key", "cloudflare-secret")
 
 	for _, tc := range []struct {
@@ -161,13 +160,13 @@ func TestExportAllOmitsSensitiveConfigs(t *testing.T) {
 			if err != nil {
 				t.Fatalf("export backup: %v", err)
 			}
-			if backup.Configs["app_name"] != "FLYX" {
+			if backup.Configs["app_name"] != "FLUX" {
 				t.Fatalf("expected public config in export, got %+v", backup.Configs)
 			}
 			if backup.Configs["cloudflare_site_key"] != "site-key" {
 				t.Fatalf("expected public config in export, got %+v", backup.Configs)
 			}
-			for _, key := range []string{"jwt_secret", "license_key", "license_expiry", "license_machine_id", "is_commercial", "machine_fingerprint", "cloudflare_secret_key"} {
+			for _, key := range []string{"jwt_secret", "gist_token", "gist_password", "gist_id", "node_sub_token", "cloudflare_secret_key"} {
 				if _, ok := backup.Configs[key]; ok {
 					t.Fatalf("expected %s to be omitted from export, got %+v", key, backup.Configs)
 				}
@@ -185,21 +184,19 @@ func TestImportIgnoresSensitiveConfigs(t *testing.T) {
 
 	seedConfig(t, r, "app_name", "before")
 	seedConfig(t, r, "jwt_secret", "jwt-before")
-	seedConfig(t, r, "license_key", "license-before")
-	seedConfig(t, r, "license_expiry", "expiry-before")
-	seedConfig(t, r, "license_machine_id", "machine-before")
-	seedConfig(t, r, "is_commercial", "true")
-	seedConfig(t, r, "machine_fingerprint", "fingerprint-before")
+	seedConfig(t, r, "gist_token", "gist-before")
+	seedConfig(t, r, "gist_password", "gist-pass-before")
+	seedConfig(t, r, "gist_id", "gist-id-before")
+	seedConfig(t, r, "node_sub_token", "sub-before")
 	seedConfig(t, r, "cloudflare_secret_key", "cloudflare-before")
 
 	backup := &model.BackupData{Configs: map[string]string{
 		"app_name":              "after",
 		"jwt_secret":            "jwt-after",
-		"license_key":           "license-after",
-		"license_expiry":        "expiry-after",
-		"license_machine_id":    "machine-after",
-		"is_commercial":         "false",
-		"machine_fingerprint":   "fingerprint-after",
+		"gist_token":            "gist-after",
+		"gist_password":         "gist-pass-after",
+		"gist_id":               "gist-id-after",
+		"node_sub_token":        "sub-after",
 		"cloudflare_secret_key": "cloudflare-after",
 	}}
 
@@ -213,11 +210,10 @@ func TestImportIgnoresSensitiveConfigs(t *testing.T) {
 
 	assertConfigValue(t, r, "app_name", "after")
 	assertConfigValue(t, r, "jwt_secret", "jwt-before")
-	assertConfigValue(t, r, "license_key", "license-before")
-	assertConfigValue(t, r, "license_expiry", "expiry-before")
-	assertConfigValue(t, r, "license_machine_id", "machine-before")
-	assertConfigValue(t, r, "is_commercial", "true")
-	assertConfigValue(t, r, "machine_fingerprint", "fingerprint-before")
+	assertConfigValue(t, r, "gist_token", "gist-before")
+	assertConfigValue(t, r, "gist_password", "gist-pass-before")
+	assertConfigValue(t, r, "gist_id", "gist-id-before")
+	assertConfigValue(t, r, "node_sub_token", "sub-before")
 	assertConfigValue(t, r, "cloudflare_secret_key", "cloudflare-before")
 }
 
@@ -319,5 +315,96 @@ func TestSeedDataRenamesDefaultAppName(t *testing.T) {
 		if err != nil || cfg == nil || cfg.Value != want {
 			t.Fatalf("app_name %q became %v (%v), want %q", old, cfg, err, want)
 		}
+	}
+}
+
+func TestBackupRoundTripsNodeSSHForwardAndUserFields(t *testing.T) {
+	source, err := Open(filepath.Join(t.TempDir(), "full-src.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+
+	now := time.Now().UnixMilli()
+	if err := source.DB().Exec(`
+		INSERT INTO user(id, user, pwd, role_id, exp_time, flow, in_flow, out_flow, flow_reset_time, num, max_conn, created_time, status)
+		VALUES(10, 'u10', 'pw10', 1, 0, 100, 0, 0, 1, 5, 17, ?, 1)
+	`, now).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := source.DB().Exec(`
+		INSERT INTO node(id, name, secret, server_ip, extra_ips, port, created_time, status, forward_mode)
+		VALUES(20, 'nft-node', 'sec20', '203.0.113.20', '198.51.100.2,198.51.100.3', '1000-2000', ?, 1, 'nftables')
+	`, now).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := source.UpsertNodeSSHConfig(20, NftSSHConfigInput{
+		Host: "203.0.113.20", Port: 2222, Username: "ops", AuthType: "password", Password: "ssh-secret", SudoMode: "sudo",
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := source.DB().Exec(`
+		INSERT INTO tunnel(id, name, traffic_ratio, type, protocol, flow, created_time, updated_time, status, inx)
+		VALUES(30, 't30', 1, 2, 'tls', 1, ?, ?, 1, 1)
+	`, now, now).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := source.DB().Exec(`
+		INSERT INTO chain_tunnel(id, tunnel_id, chain_type, node_id, port, strategy, inx, protocol, connect_ip)
+		VALUES(31, 30, '2', 20, 443, 'round', 1, 'tls', '198.51.100.99')
+	`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := source.DB().Exec(`
+		INSERT INTO forward(id, user_id, user_name, name, tunnel_id, remote_addr, strategy, in_flow, out_flow, created_time, updated_time, status, inx, max_conn)
+		VALUES(40, 10, 'u10', 'f40', 30, '1.1.1.1:443', 'fifo', 0, 0, ?, ?, 1, 1, 42)
+	`, now, now).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := source.DB().Exec(`
+		INSERT INTO forward_port(forward_id, node_id, port, in_ip)
+		VALUES(40, 20, 1500, '198.51.100.2')
+	`).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	backup, err := source.ExportAll()
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+
+	dest, err := Open(filepath.Join(t.TempDir(), "full-dst.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dest.Close()
+
+	if _, err := dest.Import(backup, []string{"users", "nodes", "tunnels", "forwards"}); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+
+	gotNode, err := dest.GetNodeByID(20)
+	if err != nil || gotNode == nil || gotNode.ExtraIPs.String != "198.51.100.2,198.51.100.3" || gotNode.ForwardMode != "nftables" {
+		t.Fatalf("restored node mismatch: %+v err=%v", gotNode, err)
+	}
+	gotSSH, err := dest.GetNodeSSHConfig(20)
+	if err != nil || gotSSH == nil || gotSSH.Host != "203.0.113.20" || gotSSH.Port != 2222 || gotSSH.Password.String != "ssh-secret" || gotSSH.SudoMode != "sudo" {
+		t.Fatalf("restored ssh config mismatch: %+v err=%v", gotSSH, err)
+	}
+	gotUser, err := dest.GetUserByID(10)
+	if err != nil || gotUser == nil || gotUser.MaxConn != 17 {
+		t.Fatalf("restored user mismatch: %+v err=%v", gotUser, err)
+	}
+	var ct model.ChainTunnel
+	if err := dest.DB().First(&ct, 31).Error; err != nil || ct.ConnectIP.String != "198.51.100.99" {
+		t.Fatalf("restored chain tunnel mismatch: %+v err=%v", ct, err)
+	}
+	var fwd model.Forward
+	if err := dest.DB().First(&fwd, 40).Error; err != nil || fwd.MaxConn != 42 {
+		t.Fatalf("restored forward mismatch: %+v err=%v", fwd, err)
+	}
+	var fp model.ForwardPort
+	if err := dest.DB().Where("forward_id = ?", 40).First(&fp).Error; err != nil || fp.InIP.String != "198.51.100.2" {
+		t.Fatalf("restored forward_port mismatch: %+v err=%v", fp, err)
 	}
 }

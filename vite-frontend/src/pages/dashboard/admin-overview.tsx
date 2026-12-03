@@ -291,7 +291,7 @@ export function AdminOverview() {
   const relaysUp = relays.filter(
     (r) => r.forwardExists && r.forwardStatus === 1,
   );
-  const shares = subs.filter((s) => s.kind === "share");
+  const shares = subs;
   const activeSubs = subs.filter((s) => s.active);
 
   const issues: Issue[] = [];

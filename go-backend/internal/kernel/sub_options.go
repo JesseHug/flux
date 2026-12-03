@@ -39,12 +39,9 @@ type SubOptions struct {
 	RegionGroups bool
 	// ChainLandingNames / ChainRelayNames pick nodes by their name before
 	// the pipeline (Endpoint.Original): landing nodes are dialed through
-	// the relay group (see markChain). ChainLanding / ChainRelay are the
-	// older name expressions (like Include), used when no names are picked.
+	// the relay group (see markChain).
 	ChainLandingNames []string
 	ChainRelayNames   []string
-	ChainLanding      string
-	ChainRelay        string
 	// ChainLandingSources / ChainRelaySources take every node of these
 	// remote sources, including ones a later refresh brings, and
 	// ChainLandingOwn every node of the panel's own. ChainNoneNames keeps
@@ -173,12 +170,6 @@ func (o SubOptions) Validate() error {
 	}
 	if _, err := ParseMatcher(o.Exclude); err != nil {
 		return fmt.Errorf("排除：%v", err)
-	}
-	if _, err := ParseMatcher(o.ChainLanding); err != nil {
-		return fmt.Errorf("落地节点：%v", err)
-	}
-	if _, err := ParseMatcher(o.ChainRelay); err != nil {
-		return fmt.Errorf("中转节点：%v", err)
 	}
 	for _, expr := range o.ChainSourceFilters {
 		if _, err := ParseMatcher(expr); err != nil {

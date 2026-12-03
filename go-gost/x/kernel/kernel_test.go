@@ -585,7 +585,7 @@ func TestNftScriptUserMarks(t *testing.T) {
 	for _, want := range []string{
 		"counter uup_7 {}", "counter udown_9 {}",
 		"meta mark 0x46560007 ct mark set meta mark counter name uup_7",
-		"ct mark 0x46560009 counter name udown_9",
+		"ct direction reply ct mark 0x46560009 counter name udown_9",
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("missing %q:\n%s", want, script)

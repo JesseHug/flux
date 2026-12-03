@@ -517,8 +517,8 @@ export default function UserPage({ embedded = false }: { embedded?: boolean }) {
         const speedLimitList = Array.isArray(response.data)
           ? response.data.map((item) => ({
               ...item,
-              uploadSpeed: item.uploadSpeed ?? item.speed ?? 0,
-              downloadSpeed: item.downloadSpeed ?? item.speed ?? 0,
+              uploadSpeed: item.speed ?? 0,
+              downloadSpeed: item.speed ?? 0,
             }))
           : [];
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -266,10 +267,14 @@ func TestExpiryReminderFiresBothWarnAndExpired(t *testing.T) {
 	h, r, sent := setupNotifyHandler(t)
 	t0 := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	expAt := t0.Add(24 * time.Hour).UnixMilli()
+	g := model.NodeGroup{Name: "all", SourceAll: 1, CreatedTime: t0.UnixMilli(), UpdatedTime: t0.UnixMilli()}
+	if err := r.SaveNodeGroup(&g); err != nil {
+		t.Fatal(err)
+	}
 	s := model.Subscription{
-		Name: "share-exp", Kind: model.SubscriptionShare, Token: strings.Repeat("e", 32),
+		Name: "share-exp", Token: strings.Repeat("e", 32),
 		UUID: "11111111-1111-4111-8111-111111111111", Password: "pw",
-		SourceAll: 1, Enabled: 1, ExpireTime: expAt, CreatedTime: t0.UnixMilli(), UpdatedTime: t0.UnixMilli(),
+		GroupIDs: strconv.FormatInt(g.ID, 10), Enabled: 1, ExpireTime: expAt, CreatedTime: t0.UnixMilli(), UpdatedTime: t0.UnixMilli(),
 	}
 	if err := r.SaveSubscription(&s); err != nil {
 		t.Fatal(err)

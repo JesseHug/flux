@@ -15,10 +15,9 @@ func TestConfigPolicy(t *testing.T) {
 		{name: "app_bg_image_light is public", key: "app_bg_image_light", want: ConfigAccessPublic},
 		{name: "app_bg_image_dark is public", key: "app_bg_image_dark", want: ConfigAccessPublic},
 		{name: "cloudflare_site_key is public", key: "cloudflare_site_key", want: ConfigAccessPublic},
-		{name: "is_commercial is public", key: "is_commercial", want: ConfigAccessPublic},
 		{name: "hide_footer_brand is public", key: "hide_footer_brand", want: ConfigAccessPublic},
 		{name: "jwt_secret is sensitive", key: "jwt_secret", want: ConfigAccessSensitive},
-		{name: "license_key is sensitive", key: "license_key", want: ConfigAccessSensitive},
+		{name: "gist_token is sensitive", key: "gist_token", want: ConfigAccessSensitive},
 		{name: "cloudflare_secret_key is sensitive", key: "cloudflare_secret_key", want: ConfigAccessSensitive},
 		{name: "trimmed public key is public", key: "  APP_NAME  ", want: ConfigAccessPublic},
 	}
@@ -33,14 +32,14 @@ func TestConfigPolicy(t *testing.T) {
 }
 
 func TestConfigPolicyHelpers(t *testing.T) {
-	publicKeys := []string{"app_name", "app_logo", "app_favicon", "app_bg_image", "app_bg_image_light", "app_bg_image_dark", "cloudflare_site_key", "is_commercial", "hide_footer_brand"}
+	publicKeys := []string{"app_name", "app_logo", "app_favicon", "app_bg_image", "app_bg_image_light", "app_bg_image_dark", "cloudflare_site_key", "hide_footer_brand"}
 	for _, key := range publicKeys {
 		if !IsPublicConfigKey(key) {
 			t.Fatalf("expected %q to be public", key)
 		}
 	}
 
-	sensitiveKeys := []string{"jwt_secret", "license_key", "license_expiry", "license_machine_id", "machine_fingerprint", "cloudflare_secret_key"}
+	sensitiveKeys := []string{"jwt_secret", "gist_token", "gist_password", "github_oauth_secret", "cloudflare_secret_key", "node_sub_token"}
 	for _, key := range sensitiveKeys {
 		if !IsSensitiveConfigKey(key) {
 			t.Fatalf("expected %q to be sensitive", key)
@@ -48,8 +47,8 @@ func TestConfigPolicyHelpers(t *testing.T) {
 	}
 
 	input := map[string]string{
-		"app_name":              "FLYX",
-		"license_key":           "secret-license",
+		"app_name":              "FLUX",
+		"gist_token":            "secret-gist",
 		"cloudflare_secret_key": "secret-cloudflare",
 		"jwt_secret":            "secret-jwt",
 		"cloudflare_site_key":   "site-key",
@@ -58,28 +57,27 @@ func TestConfigPolicyHelpers(t *testing.T) {
 	if len(filtered) != 2 {
 		t.Fatalf("expected 2 public configs, got %d", len(filtered))
 	}
-	if filtered["app_name"] != "FLYX" || filtered["cloudflare_site_key"] != "site-key" {
+	if filtered["app_name"] != "FLUX" || filtered["cloudflare_site_key"] != "site-key" {
 		t.Fatalf("unexpected filtered configs: %+v", filtered)
 	}
 	if _, ok := filtered["jwt_secret"]; ok {
 		t.Fatal("expected jwt_secret to be filtered out")
 	}
-	if _, ok := filtered["license_key"]; ok {
-		t.Fatal("expected license_key to be filtered out")
+	if _, ok := filtered["gist_token"]; ok {
+		t.Fatal("expected gist_token to be filtered out")
 	}
 	if _, ok := filtered["cloudflare_secret_key"]; ok {
 		t.Fatal("expected cloudflare_secret_key to be filtered out")
 	}
 }
 
-func TestFilterBackupConfigsOmitsLicenseState(t *testing.T) {
+func TestFilterBackupConfigsOmitsSensitiveAndSystemState(t *testing.T) {
 	filtered := FilterBackupConfigs(map[string]string{
-		"app_name":            "Brand",
-		"license_key":         "secret-license",
-		"license_expiry":      "never",
-		"license_machine_id":  "machine-id",
-		"is_commercial":       "true",
-		"machine_fingerprint": "fingerprint",
+		"app_name":       "Brand",
+		"gist_token":     "secret-gist",
+		"gist_password":  "secret-pass",
+		"gist_id":        "gist-id",
+		"node_sub_token": "sub-token",
 	})
 	if len(filtered) != 1 || filtered["app_name"] != "Brand" {
 		t.Fatalf("unexpected backup configs: %+v", filtered)
@@ -87,7 +85,7 @@ func TestFilterBackupConfigsOmitsLicenseState(t *testing.T) {
 }
 
 func TestSystemManagedConfigKeys(t *testing.T) {
-	for _, key := range []string{"license_key", "license_expiry", "license_machine_id", "is_commercial", "machine_fingerprint"} {
+	for _, key := range []string{"node_sub_token", "gist_token", "gist_password", "gist_id", "gist_last_hash"} {
 		if !IsSystemManagedConfigKey(key) {
 			t.Fatalf("expected %s to be system managed", key)
 		}

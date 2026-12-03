@@ -57,8 +57,8 @@ func TestForwardCreateRollbackWhenLimiterDispatchFailsContract(t *testing.T) {
 	}
 
 	if err := r.DB().Exec(`
-		INSERT INTO speed_limit(name, speed, tunnel_id, tunnel_name, created_time, updated_time, status)
-		VALUES(?, ?, NULL, NULL, ?, NULL, ?)
+		INSERT INTO speed_limit(name, speed, created_time, updated_time, status)
+		VALUES(?, ?, ?, NULL, ?)
 	`, "limiter-fail-rule", 1024, now, 1).Error; err != nil {
 		t.Fatalf("insert speed limit: %v", err)
 	}
@@ -136,8 +136,8 @@ func TestForwardCreateSucceedsWhenLimiterAlreadyExistsAndUpdateSucceedsContract(
 	}
 
 	if err := r.DB().Exec(`
-		INSERT INTO speed_limit(name, speed, tunnel_id, tunnel_name, created_time, updated_time, status)
-		VALUES(?, ?, NULL, NULL, ?, NULL, ?)
+		INSERT INTO speed_limit(name, speed, created_time, updated_time, status)
+		VALUES(?, ?, ?, NULL, ?)
 	`, "limiter-exists-update-ok-rule", 1024, now, 1).Error; err != nil {
 		t.Fatalf("insert speed limit: %v", err)
 	}
@@ -215,8 +215,8 @@ func TestForwardCreateRollbackWhenLimiterAlreadyExistsAndUpdateFailsContract(t *
 	}
 
 	if err := r.DB().Exec(`
-		INSERT INTO speed_limit(name, speed, tunnel_id, tunnel_name, created_time, updated_time, status)
-		VALUES(?, ?, NULL, NULL, ?, NULL, ?)
+		INSERT INTO speed_limit(name, speed, created_time, updated_time, status)
+		VALUES(?, ?, ?, NULL, ?)
 	`, "limiter-exists-update-fail-rule", 1024, now, 1).Error; err != nil {
 		t.Fatalf("insert speed limit: %v", err)
 	}
@@ -376,8 +376,8 @@ func TestBatchAssignRollbackWhenLimiterDispatchFailsContract(t *testing.T) {
 	}
 
 	if err := r.DB().Exec(`
-		INSERT INTO speed_limit(name, speed, tunnel_id, tunnel_name, created_time, updated_time, status)
-		VALUES(?, ?, NULL, NULL, ?, NULL, ?)
+		INSERT INTO speed_limit(name, speed, created_time, updated_time, status)
+		VALUES(?, ?, ?, NULL, ?)
 	`, "assign-limiter-fail-rule", 2048, now, 1).Error; err != nil {
 		t.Fatalf("insert speed limit: %v", err)
 	}
@@ -484,8 +484,8 @@ func TestBatchAssignInsertRollbackWhenLimiterDispatchFailsContract(t *testing.T)
 	}
 
 	if err := r.DB().Exec(`
-		INSERT INTO speed_limit(name, speed, tunnel_id, tunnel_name, created_time, updated_time, status)
-		VALUES(?, ?, NULL, NULL, ?, NULL, ?)
+		INSERT INTO speed_limit(name, speed, created_time, updated_time, status)
+		VALUES(?, ?, ?, NULL, ?)
 	`, "assign-insert-limiter-fail-rule", 3072, now, 1).Error; err != nil {
 		t.Fatalf("insert speed limit: %v", err)
 	}

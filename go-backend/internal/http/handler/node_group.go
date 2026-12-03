@@ -98,9 +98,6 @@ func (h *Handler) loadSubContext() (*subContext, error) {
 
 // subContextFor uses the given inbounds (e.g. narrowed to one).
 func (h *Handler) subContextFor(rows []model.NodeInbound) (*subContext, error) {
-	if err := h.repo.GroupLegacySubscriptions(); err != nil {
-		return nil, err
-	}
 	list, err := h.repo.ListNodeGroups()
 	if err != nil {
 		return nil, err
@@ -208,7 +205,7 @@ func (h *Handler) groupSource(c *subContext, g *model.NodeGroup, s *model.Subscr
 		}
 	}
 	var user *kernel.User
-	if s != nil && isShare(s) {
+	if s != nil {
 		credentials := kernelUser(s)
 		user = &credentials
 	}
@@ -248,9 +245,7 @@ func subscriptionsUsingGroup(subs []model.Subscription, id int64) []model.Subscr
 func shareInboundIDs(c *subContext, subs []model.Subscription) []int64 {
 	var ids []int64
 	for i := range subs {
-		if isShare(&subs[i]) {
-			ids = append(ids, c.inboundIDs(&subs[i])...)
-		}
+		ids = append(ids, c.inboundIDs(&subs[i])...)
 	}
 	return ids
 }

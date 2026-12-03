@@ -128,10 +128,14 @@ func TestSubscriptionResetPollsOnlineNodesBeforeResetting(t *testing.T) {
 		VALUES(?, 1, 'vless', 'vless', '::', 443, '{"uuid":"00000000-0000-4000-8000-000000000000"}', ?, ?)`, kernelID, now, now).Error; err != nil {
 		t.Fatal(err)
 	}
+	g := &model.NodeGroup{Name: "all", SourceAll: 1, CreatedTime: now, UpdatedTime: now}
+	if err := r.SaveNodeGroup(g); err != nil {
+		t.Fatal(err)
+	}
 	s := &model.Subscription{
-		Name: "u", Kind: model.SubscriptionShare, Token: strings.Repeat("a", 32),
+		Name: "u", Token: strings.Repeat("a", 32),
 		UUID: "11111111-1111-4111-8111-111111111111", Password: "pw",
-		SourceAll: 1, Enabled: 1, TrafficLimit: 5000, CreatedTime: now, UpdatedTime: now, TrafficSince: now,
+		GroupIDs: repo.FormatGroupIDs([]int64{g.ID}), Enabled: 1, TrafficLimit: 5000, CreatedTime: now, UpdatedTime: now, TrafficSince: now,
 	}
 	if err := r.SaveSubscription(s); err != nil {
 		t.Fatal(err)
@@ -220,10 +224,14 @@ func TestKernelStatsCapablePollAndRenderEvenWithoutNft(t *testing.T) {
 		VALUES(?, 1, 'vless', 'vless', '::', 443, '{"uuid":"00000000-0000-4000-8000-000000000000"}', ?, ?)`, kernelID, now, now).Error; err != nil {
 		t.Fatal(err)
 	}
+	g := &model.NodeGroup{Name: "all", SourceAll: 1, CreatedTime: now, UpdatedTime: now}
+	if err := r.SaveNodeGroup(g); err != nil {
+		t.Fatal(err)
+	}
 	s := &model.Subscription{
-		Name: "lxc-user", Kind: model.SubscriptionShare, Token: strings.Repeat("c", 32),
+		Name: "lxc-user", Token: strings.Repeat("c", 32),
 		UUID: "22222222-2222-4222-8222-222222222222", Password: "pw",
-		SourceAll: 1, Enabled: 1, CreatedTime: now, UpdatedTime: now, TrafficSince: now,
+		GroupIDs: repo.FormatGroupIDs([]int64{g.ID}), Enabled: 1, CreatedTime: now, UpdatedTime: now, TrafficSince: now,
 	}
 	if err := r.SaveSubscription(s); err != nil {
 		t.Fatal(err)
@@ -298,10 +306,14 @@ func TestDualKernelNormalNodeUsesNftForBothXrayAndSingbox(t *testing.T) {
 		VALUES(?, 1, 'sb-hy2', 'hysteria2', '::', 8443, '{"password":"owner"}', '{"type":"tls","sni":"a.example.com","certPem":"c","keyPem":"k"}', ?, ?)`, singboxID, now, now).Error; err != nil {
 		t.Fatal(err)
 	}
+	g := &model.NodeGroup{Name: "all", SourceAll: 1, CreatedTime: now, UpdatedTime: now}
+	if err := r.SaveNodeGroup(g); err != nil {
+		t.Fatal(err)
+	}
 	s := &model.Subscription{
-		Name: "kvm-sub", Kind: model.SubscriptionShare, Token: strings.Repeat("e", 32),
+		Name: "kvm-sub", Token: strings.Repeat("e", 32),
 		UUID: "44444444-4444-4444-8444-444444444444", Password: "pw",
-		SourceAll: 1, Enabled: 1, CreatedTime: now, UpdatedTime: now, TrafficSince: now,
+		GroupIDs: repo.FormatGroupIDs([]int64{g.ID}), Enabled: 1, CreatedTime: now, UpdatedTime: now, TrafficSince: now,
 	}
 	if err := r.SaveSubscription(s); err != nil {
 		t.Fatal(err)
@@ -348,10 +360,14 @@ func TestDualSourceStatsAndNftCountersAggregateWithoutCollision(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	g := &model.NodeGroup{Name: "all", SourceAll: 1, CreatedTime: now, UpdatedTime: now}
+	if err := r.SaveNodeGroup(g); err != nil {
+		t.Fatal(err)
+	}
 	s := &model.Subscription{
-		Name: "dual-sub", Kind: model.SubscriptionShare, Token: strings.Repeat("d", 32),
+		Name: "dual-sub", Token: strings.Repeat("d", 32),
 		UUID: "33333333-3333-4333-8333-333333333333", Password: "pw",
-		SourceAll: 1, Enabled: 1, CreatedTime: now, UpdatedTime: now, TrafficSince: now,
+		GroupIDs: repo.FormatGroupIDs([]int64{g.ID}), Enabled: 1, CreatedTime: now, UpdatedTime: now, TrafficSince: now,
 	}
 	if err := r.SaveSubscription(s); err != nil {
 		t.Fatal(err)
@@ -445,10 +461,14 @@ func TestBatchResetPollsNodesAndClearsQuotaAlerts(t *testing.T) {
 		VALUES(?, 1, 'vless', 'vless', '::', 443, '{"uuid":"00000000-0000-4000-8000-000000000000"}', ?, ?)`, kernelID, now, now).Error; err != nil {
 		t.Fatal(err)
 	}
+	g := &model.NodeGroup{Name: "all", SourceAll: 1, CreatedTime: now, UpdatedTime: now}
+	if err := r.SaveNodeGroup(g); err != nil {
+		t.Fatal(err)
+	}
 	s := &model.Subscription{
-		Name: "batch-sub", Kind: model.SubscriptionShare, Token: strings.Repeat("b", 32),
+		Name: "batch-sub", Token: strings.Repeat("b", 32),
 		UUID: "22222222-2222-4222-8222-222222222222", Password: "pw",
-		SourceAll: 1, Enabled: 1, TrafficLimit: 1000, CreatedTime: now, UpdatedTime: now, TrafficSince: now,
+		GroupIDs: repo.FormatGroupIDs([]int64{g.ID}), Enabled: 1, TrafficLimit: 1000, CreatedTime: now, UpdatedTime: now, TrafficSince: now,
 	}
 	if err := r.SaveSubscription(s); err != nil {
 		t.Fatal(err)
@@ -539,7 +559,7 @@ func TestSubscriptionViewFlagsUnmeteredNodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &model.Subscription{
-		Name: "sub-view", Kind: model.SubscriptionShare, Token: strings.Repeat("v", 32),
+		Name: "sub-view", Token: strings.Repeat("v", 32),
 		UUID: "33333333-3333-4333-8333-333333333333", Password: "pw",
 		GroupIDs: repo.FormatGroupIDs([]int64{g.ID}), Enabled: 1, CreatedTime: now, UpdatedTime: now, TrafficSince: now,
 	}

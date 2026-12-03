@@ -41,7 +41,7 @@ func TestSubscriptionContract(t *testing.T) {
 	// what the old API returns.
 	list := kernelContractPost(t, router, admin, "/api/v1/subscription/list", `{}`).Data.(map[string]interface{})
 	items := list["items"].([]interface{})
-	if len(items) != 1 || items[0].(map[string]interface{})["kind"] != "share" || len(list["regions"].([]interface{})) < 10 {
+	if len(items) != 1 || items[0].(map[string]interface{})["token"] == "" || len(list["regions"].([]interface{})) < 10 {
 		t.Fatalf("default subscription: %v", list)
 	}
 	def := items[0].(map[string]interface{})
@@ -105,7 +105,7 @@ func TestSubscriptionContract(t *testing.T) {
 		group := saveNodeGroup(t, router, admin, `{"name":"小明的节点","inboundIds":[`+jsonInt64(vless)+`,`+jsonInt64(ss)+`,999]}`)
 		groupIDs := `"groupIds":[` + jsonInt64(group) + `]`
 		out := kernelContractPost(t, router, admin, "/api/v1/subscription/save",
-			`{"name":"小明","kind":"share",`+groupIDs+`}`)
+			`{"name":"小明",`+groupIDs+`}`)
 		if out.Code != 0 {
 			t.Fatalf("create: %+v", out)
 		}
@@ -138,26 +138,26 @@ func TestSubscriptionContract(t *testing.T) {
 
 		past := time.Now().Add(-time.Hour).UnixMilli()
 		kernelContractPost(t, router, admin, "/api/v1/subscription/save",
-			`{"id":`+jsonInt64(id)+`,"name":"小明","kind":"share",`+groupIDs+`,"expireTime":`+jsonInt64(past)+`}`)
+			`{"id":`+jsonInt64(id)+`,"name":"小明",`+groupIDs+`,"expireTime":`+jsonInt64(past)+`}`)
 		stopped("expired", "订阅已过期")
 		future := time.Now().Add(48 * time.Hour).UnixMilli()
 		kernelContractPost(t, router, admin, "/api/v1/subscription/save",
-			`{"id":`+jsonInt64(id)+`,"name":"小明","kind":"share",`+groupIDs+`,"expireTime":`+jsonInt64(future)+`,"enabled":false}`)
+			`{"id":`+jsonInt64(id)+`,"name":"小明",`+groupIDs+`,"expireTime":`+jsonInt64(future)+`,"enabled":false}`)
 		stopped("disabled", "订阅已停用")
 		kernelContractPost(t, router, admin, "/api/v1/subscription/save",
-			`{"id":`+jsonInt64(id)+`,"name":"小明","kind":"share",`+groupIDs+`,"expireTime":`+jsonInt64(future)+`,"enabled":true}`)
+			`{"id":`+jsonInt64(id)+`,"name":"小明",`+groupIDs+`,"expireTime":`+jsonInt64(future)+`,"enabled":true}`)
 		if code, _, hdr := sub(path); code != 200 || !strings.Contains(hdr, "expire="+jsonInt64(future/1000)) {
 			t.Fatalf("re-enabled: %d %s", code, hdr)
 		}
 
 		// Traffic limit: reported in the header, cut off once reached.
 		out = kernelContractPost(t, router, admin, "/api/v1/subscription/save",
-			`{"id":`+jsonInt64(id)+`,"name":"小明","kind":"share",`+groupIDs+`,"expireTime":`+jsonInt64(future)+`,"trafficLimit":1000,"resetDay":5}`)
+			`{"id":`+jsonInt64(id)+`,"name":"小明",`+groupIDs+`,"expireTime":`+jsonInt64(future)+`,"trafficLimit":1000,"resetDay":5}`)
 		if v := out.Data.(map[string]interface{}); out.Code != 0 || valueAsInt(v["trafficLimit"]) != 1000 || valueAsInt(v["resetDay"]) != 5 {
 			t.Fatalf("limit save: %+v", out)
 		}
 		if out := kernelContractPost(t, router, admin, "/api/v1/subscription/save",
-			`{"id":`+jsonInt64(id)+`,"name":"小明","kind":"share",`+groupIDs+`,"resetDay":31}`); out.Code == 0 {
+			`{"id":`+jsonInt64(id)+`,"name":"小明",`+groupIDs+`,"resetDay":31}`); out.Code == 0 {
 			t.Fatal("reset day 31 must be rejected")
 		}
 		if err := r.ApplySubscriptionCounterSamples(landing, "e", []repo.SubscriptionCounterSample{
@@ -172,7 +172,7 @@ func TestSubscriptionContract(t *testing.T) {
 
 		// Info nodes: expiry and traffic first, as placeholder nodes.
 		out = kernelContractPost(t, router, admin, "/api/v1/subscription/save",
-			`{"id":`+jsonInt64(id)+`,"name":"小明","kind":"share",`+groupIDs+`,"expireTime":`+jsonInt64(future)+`,"trafficLimit":4000,"resetDay":5,"options":{"infoNodes":true}}`)
+			`{"id":`+jsonInt64(id)+`,"name":"小明",`+groupIDs+`,"expireTime":`+jsonInt64(future)+`,"trafficLimit":4000,"resetDay":5,"options":{"infoNodes":true}}`)
 		if out.Code != 0 || out.Data.(map[string]interface{})["options"].(map[string]interface{})["infoNodes"] != true {
 			t.Fatalf("info nodes save: %+v", out)
 		}

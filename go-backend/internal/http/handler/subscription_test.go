@@ -92,10 +92,10 @@ func testSSSubscriptionPort(t *testing.T, method string) {
 		t.Fatal(err)
 	}
 	now := time.Now().UnixMilli()
-	first := model.Subscription{Name: "first", Kind: model.SubscriptionShare, Token: strings.Repeat("a", 32),
-		Password: "first-password", SourceAll: 1, Enabled: 1, TrafficLimit: 1000, CreatedTime: now, UpdatedTime: now}
-	second := model.Subscription{Name: "second", Kind: model.SubscriptionShare, Token: strings.Repeat("b", 32),
-		Password: "second-password", SourceAll: 1, Enabled: 1, CreatedTime: now, UpdatedTime: now}
+	first := model.Subscription{Name: "first", Token: strings.Repeat("a", 32),
+		Password: "first-password", Enabled: 1, TrafficLimit: 1000, CreatedTime: now, UpdatedTime: now}
+	second := model.Subscription{Name: "second", Token: strings.Repeat("b", 32),
+		Password: "second-password", Enabled: 1, CreatedTime: now, UpdatedTime: now}
 	group := model.NodeGroup{Name: "shared-ss", SourceAll: 1, CreatedTime: now, UpdatedTime: now}
 	if err := repository.SaveNodeGroup(&group); err != nil {
 		t.Fatal(err)
@@ -203,15 +203,18 @@ func TestKernelPayloadCarriesActiveShareSubscriptions(t *testing.T) {
 		VALUES(?, ?, 'a', 'trojan', '::', 443, '{"password":"owner-pw"}', ?, ?)`, kernelID, nodeID, now, now).Error; err != nil {
 		t.Fatal(err)
 	}
-	// "All inbounds" also covers inbounds added later.
-	s := &model.Subscription{Name: "x", Kind: model.SubscriptionShare, Token: strings.Repeat("a", 32), UUID: "u",
-		Password: "user-pw", SourceAll: 1, Enabled: 1, CreatedTime: now, UpdatedTime: now}
+	g := model.NodeGroup{Name: "all", SourceAll: 1, CreatedTime: now, UpdatedTime: now}
+	if err := r.SaveNodeGroup(&g); err != nil {
+		t.Fatal(err)
+	}
+	s := &model.Subscription{Name: "x", Token: strings.Repeat("a", 32), UUID: "u",
+		Password: "user-pw", GroupIDs: repo.FormatGroupIDs([]int64{g.ID}), Enabled: 1, CreatedTime: now, UpdatedTime: now}
 	if err := r.SaveSubscription(s); err != nil {
 		t.Fatal(err)
 	}
-	own := &model.Subscription{Name: "mine", Kind: model.SubscriptionOwn, Token: strings.Repeat("b", 32),
-		Password: "own-should-not-appear", SourceAll: 1, Enabled: 1, CreatedTime: now, UpdatedTime: now}
-	if err := r.SaveSubscription(own); err != nil {
+	disabled := &model.Subscription{Name: "off", Token: strings.Repeat("b", 32),
+		Password: "off-should-not-appear", GroupIDs: repo.FormatGroupIDs([]int64{g.ID}), Enabled: 0, CreatedTime: now, UpdatedTime: now}
+	if err := r.SaveSubscription(disabled); err != nil {
 		t.Fatal(err)
 	}
 
@@ -224,15 +227,13 @@ func TestKernelPayloadCarriesActiveShareSubscriptions(t *testing.T) {
 		b, _ := json.Marshal(payload["files"])
 		return string(b)
 	}
-	if c := config(); !strings.Contains(c, "owner-pw") || !strings.Contains(c, "user-pw") || strings.Contains(c, "own-should-not-appear") {
-		t.Fatalf("active share subscription must be in the config, own ones not: %s", c)
+	if c := config(); !strings.Contains(c, "owner-pw") || !strings.Contains(c, "user-pw") || strings.Contains(c, "off-should-not-appear") {
+		t.Fatalf("active subscription must be in the config, disabled ones not: %s", c)
 	}
 	k, _ := r.GetNodeKernel(kernelID)
-	// The default subscription ("我的订阅", own credentials too) and s are
-	// counted; a leftover owner-credential row is not.
 	if payload, _, _ := h.buildKernelApplyPayload(k); !containsInt64(payload["userMarks"].([]int64), s.ID) ||
-		containsInt64(payload["userMarks"].([]int64), own.ID) {
-		t.Fatalf("share users must be counted: %v", payload["userMarks"])
+		containsInt64(payload["userMarks"].([]int64), disabled.ID) {
+		t.Fatalf("active users must be counted: %v", payload["userMarks"])
 	}
 
 	// Per-user counters: deltas within an epoch, the whole value after one.
@@ -292,7 +293,7 @@ func TestMonthlyReset(t *testing.T) {
 			t.Fatalf("day %d at %s: %s, want %s", c.day, c.now, got, c.want)
 		}
 	}
-	s := &model.Subscription{Kind: model.SubscriptionShare, ResetDay: 1, TrafficResetTime: at("2026-02-10 00:00").UnixMilli()}
+	s := &model.Subscription{ResetDay: 1, TrafficResetTime: at("2026-02-10 00:00").UnixMilli()}
 	if !subDueReset(s, at("2026-03-01 08:00")) || subDueReset(s, at("2026-02-27 08:00")) {
 		t.Fatal("due on the reset day, not before")
 	}
@@ -372,7 +373,7 @@ func TestSubscriptionPreviewOrderMatchesSavedExportAndDoesNotChangeGroup(t *test
 		t.Fatal(err)
 	}
 	subscription := &model.Subscription{
-		Name: "ordered", Kind: model.SubscriptionShare, UUID: "22222222-2222-4222-8222-222222222222", Password: "own", Token: strings.Repeat("a", 32),
+		Name: "ordered", UUID: "22222222-2222-4222-8222-222222222222", Password: "own", Token: strings.Repeat("a", 32),
 		GroupIDs: repo.FormatGroupIDs([]int64{group.ID}), Options: string(options), Enabled: 1,
 	}
 	if err := repository.SaveSubscription(subscription); err != nil {
@@ -543,7 +544,7 @@ func TestBatchExtendDaysRespectsTZOffset(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &model.Subscription{
-		Name: "tz-sub", Kind: model.SubscriptionShare, Token: strings.Repeat("t", 32),
+		Name: "tz-sub", Token: strings.Repeat("t", 32),
 		UUID: "11111111-1111-4111-8111-111111111111", Password: "pw",
 		GroupIDs: repo.FormatGroupIDs([]int64{g.ID}), Enabled: 1, ExpireTime: 0,
 	}

@@ -167,14 +167,12 @@ type NftCounterState struct {
 func (NftCounterState) TableName() string { return "nft_counter_state" }
 
 type SpeedLimit struct {
-	ID          int64          `gorm:"primaryKey;autoIncrement"`
-	Name        string         `gorm:"type:varchar(100);not null"`
-	Speed       int            `gorm:"not null"`
-	TunnelID    sql.NullInt64  `gorm:"column:tunnel_id"`
-	TunnelName  sql.NullString `gorm:"column:tunnel_name;type:varchar(100)"`
-	CreatedTime int64          `gorm:"column:created_time;not null"`
-	UpdatedTime sql.NullInt64  `gorm:"column:updated_time"`
-	Status      int            `gorm:"not null"`
+	ID          int64         `gorm:"primaryKey;autoIncrement"`
+	Name        string        `gorm:"type:varchar(100);not null"`
+	Speed       int           `gorm:"not null"`
+	CreatedTime int64         `gorm:"column:created_time;not null"`
+	UpdatedTime sql.NullInt64 `gorm:"column:updated_time"`
+	Status      int           `gorm:"not null"`
 }
 
 func (SpeedLimit) TableName() string { return "speed_limit" }
@@ -438,19 +436,17 @@ type BackupData struct {
 }
 
 type InboundsBackup struct {
-	Kernels       []KernelBackup         `json:"kernels"`
-	Inbounds      []InboundBackup        `json:"inbounds"`
-	Relays        []InboundRelayBackup   `json:"relays"`
-	PortMuxes     []NodePortMuxBackup    `json:"portMuxes,omitempty"`
-	Counters      []InboundCounterBackup `json:"counters,omitempty"`
-	Subscriptions []SubscriptionBackup   `json:"subscriptions,omitempty"`
-	Sources       []RemoteSourceBackup   `json:"sources,omitempty"`
-	Templates     []TemplateBackup       `json:"templates,omitempty"`
-	NodeGroups    []NodeGroupBackup      `json:"nodeGroups,omitempty"`
-	CFPools       []CFPoolBackup         `json:"cfPools,omitempty"`
-	// Users are shared users from 3.0.10 backups; imported as share
-	// subscriptions.
-	Users []SubUserBackup `json:"users,omitempty"`
+	Kernels              []KernelBackup              `json:"kernels"`
+	Inbounds             []InboundBackup             `json:"inbounds"`
+	Relays               []InboundRelayBackup        `json:"relays"`
+	PortMuxes            []NodePortMuxBackup         `json:"portMuxes,omitempty"`
+	Counters             []InboundCounterBackup      `json:"counters,omitempty"`
+	SubscriptionCounters []SubscriptionCounterBackup `json:"subscriptionCounters,omitempty"`
+	Subscriptions        []SubscriptionBackup        `json:"subscriptions,omitempty"`
+	Sources              []RemoteSourceBackup        `json:"sources,omitempty"`
+	Templates            []TemplateBackup            `json:"templates,omitempty"`
+	NodeGroups           []NodeGroupBackup           `json:"nodeGroups,omitempty"`
+	CFPools              []CFPoolBackup              `json:"cfPools,omitempty"`
 }
 
 type NodePortMuxBackup struct {
@@ -477,17 +473,12 @@ type NodeGroupBackup struct {
 }
 
 type SubscriptionBackup struct {
-	ID         int64  `json:"id"`
-	Name       string `json:"name"`
-	Kind       string `json:"kind"`
-	Token      string `json:"token"`
-	UUID       string `json:"uuid"`
-	Password   string `json:"password"`
-	SourceAll  int    `json:"sourceAll"`
-	InboundIDs string `json:"inboundIds"`
-	SourceIDs  string `json:"sourceIds,omitempty"`
-	// GroupIDs are its node groups; empty in backups from before them
-	// (the sources above then become a group on import).
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Token    string `json:"token"`
+	UUID     string `json:"uuid"`
+	Password string `json:"password"`
+	// GroupIDs are its node groups.
 	GroupIDs    string `json:"groupIds,omitempty"`
 	Options     string `json:"options"`
 	ExpireTime  int64  `json:"expireTime"`
@@ -511,19 +502,6 @@ type SubscriptionBackup struct {
 	MaxPullIPs       int    `json:"maxPullIps,omitempty"`
 	// UserID is the panel user it is assigned to.
 	UserID int64 `json:"userId,omitempty"`
-}
-
-type SubUserBackup struct {
-	ID          int64  `json:"id"`
-	Name        string `json:"name"`
-	Token       string `json:"token"`
-	UUID        string `json:"uuid"`
-	Password    string `json:"password"`
-	InboundIDs  string `json:"inboundIds"`
-	ExpireTime  int64  `json:"expireTime"`
-	Enabled     int    `json:"enabled"`
-	Remark      string `json:"remark"`
-	CreatedTime int64  `json:"createdTime"`
 }
 
 type KernelBackup struct {
@@ -632,6 +610,14 @@ type InboundCounterBackup struct {
 	Bytes     int64  `json:"bytes"`
 }
 
+type SubscriptionCounterBackup struct {
+	NodeID         int64  `json:"nodeId"`
+	SubscriptionID int64  `json:"subscriptionId"`
+	Direction      string `json:"direction"`
+	Epoch          string `json:"epoch"`
+	Bytes          int64  `json:"bytes"`
+}
+
 type UserBackup struct {
 	FlowResetAt     int64  `json:"flowResetAt,omitempty"`
 	ID              int64  `json:"id"`
@@ -649,9 +635,22 @@ type UserBackup struct {
 	DisabledByQuota int    `json:"disabledByQuota,omitempty"`
 	QuotaDisabledAt int64  `json:"quotaDisabledAt,omitempty"`
 	Num             int    `json:"num"`
+	MaxConn         int    `json:"maxConn,omitempty"`
 	CreatedTime     int64  `json:"createdTime"`
 	UpdatedTime     int64  `json:"updatedTime,omitempty"`
 	Status          int    `json:"status"`
+}
+
+type NodeSSHConfigBackup struct {
+	Host            string `json:"host"`
+	Port            int    `json:"port"`
+	Username        string `json:"username"`
+	AuthType        string `json:"authType"`
+	Password        string `json:"password,omitempty"`
+	PrivateKey      string `json:"privateKey,omitempty"`
+	Passphrase      string `json:"passphrase,omitempty"`
+	SudoMode        string `json:"sudoMode"`
+	LegacyNftTables bool   `json:"legacyNftTables,omitempty"`
 }
 
 type NodeBackup struct {
@@ -678,6 +677,7 @@ type NodeBackup struct {
 	UDPListenAddr string `json:"udpListenAddr"`
 	Inx           int    `json:"inx"`
 	IsRemote      int    `json:"isRemote"`
+	ForwardMode   string `json:"forwardMode,omitempty"`
 	RemoteURL     string `json:"remoteUrl,omitempty"`
 	RemoteToken   string `json:"remoteToken,omitempty"`
 	RemoteConfig  string `json:"remoteConfig,omitempty"`
@@ -685,7 +685,8 @@ type NodeBackup struct {
 	LatencyTargets string `json:"latencyTargets,omitempty"`
 	// NotifyEvents is nil in backups made before per-server notifications;
 	// restoring such a backup keeps the saved overrides.
-	NotifyEvents *string `json:"notifyEvents,omitempty"`
+	NotifyEvents *string              `json:"notifyEvents,omitempty"`
+	SSHConfig    *NodeSSHConfigBackup `json:"sshConfig,omitempty"`
 }
 
 type TunnelBackup struct {
@@ -716,6 +717,7 @@ type ChainTunnelBackup struct {
 	Strategy  string `json:"strategy,omitempty"`
 	Inx       int    `json:"inx,omitempty"`
 	Protocol  string `json:"protocol,omitempty"`
+	ConnectIP string `json:"connectIp,omitempty"`
 }
 
 type ForwardBackup struct {
@@ -733,6 +735,7 @@ type ForwardBackup struct {
 	Status               int                  `json:"status"`
 	Inx                  int                  `json:"inx"`
 	SpeedID              *int64               `json:"speedId,omitempty"`
+	MaxConn              int                  `json:"maxConn,omitempty"`
 	IPMaxConn            int                  `json:"ipMaxConn,omitempty"`
 	IPSpeedID            *int64               `json:"ipSpeedId,omitempty"`
 	ForwardPorts         *[]ForwardPortBackup `json:"forwardPorts,omitempty"`
@@ -742,8 +745,9 @@ type ForwardBackup struct {
 }
 
 type ForwardPortBackup struct {
-	NodeID int64 `json:"nodeId"`
-	Port   int   `json:"port"`
+	NodeID int64  `json:"nodeId"`
+	Port   int    `json:"port"`
+	InIP   string `json:"inIp,omitempty"`
 }
 
 type UserTunnelBackup struct {
@@ -766,8 +770,6 @@ type SpeedLimitBackup struct {
 	ID          int64  `json:"id"`
 	Name        string `json:"name"`
 	Speed       int64  `json:"speed"`
-	TunnelID    *int64 `json:"tunnelId,omitempty"`
-	TunnelName  string `json:"tunnelName,omitempty"`
 	CreatedTime int64  `json:"createdTime"`
 	UpdatedTime int64  `json:"updatedTime,omitempty"`
 	Status      int    `json:"status"`

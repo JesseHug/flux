@@ -32,7 +32,6 @@ func seedIPTestSubscription(t *testing.T, repository *repo.Repository, name, tok
 	}
 	sub := &model.Subscription{
 		Name:             name,
-		Kind:             model.SubscriptionShare,
 		Token:            token,
 		UUID:             "22222222-2222-4222-8222-222222222222",
 		Password:         "secret-pass",

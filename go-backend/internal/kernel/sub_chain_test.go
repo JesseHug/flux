@@ -14,7 +14,10 @@ func chainEndpoints() []Endpoint {
 	return eps
 }
 
-var chainOpts = SubOptions{ChainLanding: "落地", ChainRelay: "中转|落地"}
+var chainOpts = SubOptions{
+	ChainLandingNames: []string{"美国 落地 01", "美国 落地 02"},
+	ChainRelayNames:   []string{"香港 中转"},
+}
 
 func TestSubscriptionChainClash(t *testing.T) {
 	clash, _, err := Subscription(FormatClash, chainEndpoints(), chainOpts)
@@ -69,14 +72,17 @@ func TestSubscriptionChainSingboxAndSurge(t *testing.T) {
 }
 
 func TestSubscriptionChainNeedsBothSides(t *testing.T) {
-	for _, opts := range []SubOptions{{ChainLanding: "落地"}, {ChainLanding: "落地", ChainRelay: "不存在"}} {
+	for _, opts := range []SubOptions{
+		{ChainLandingNames: []string{"美国 落地 01"}},
+		{ChainLandingNames: []string{"美国 落地 01"}, ChainRelayNames: []string{"不存在"}},
+	} {
 		clash, _, _ := Subscription(FormatClash, chainEndpoints(), opts)
 		if strings.Contains(clash, "dialer-proxy") || strings.Contains(clash, ChainLandingGroup) {
 			t.Fatalf("no chain without relay nodes (%+v):\n%s", opts, clash)
 		}
 	}
-	if err := (SubOptions{ChainRelay: "/[/"}).Validate(); err == nil || !strings.Contains(err.Error(), "中转节点") {
-		t.Fatalf("bad relay expression: %v", err)
+	if err := (SubOptions{ChainSourceFilters: map[int64]string{1: "/[/"}}).Validate(); err == nil || !strings.Contains(err.Error(), "订阅源筛选") {
+		t.Fatalf("bad filter expression: %v", err)
 	}
 	// Group names are reserved.
 	clash, _, _ := Subscription(FormatClash, namedEndpoints(ChainRelayGroup), SubOptions{})
@@ -86,7 +92,7 @@ func TestSubscriptionChainNeedsBothSides(t *testing.T) {
 }
 
 func TestMarkChainClearsOneSidedMatch(t *testing.T) {
-	for _, e := range ApplySubOptions(chainEndpoints(), SubOptions{ChainLanding: "落地", ChainRelay: "不存在"}) {
+	for _, e := range ApplySubOptions(chainEndpoints(), SubOptions{ChainLandingNames: []string{"美国 落地 01"}, ChainRelayNames: []string{"不存在"}}) {
 		if e.ChainRole != "" {
 			t.Fatalf("one-sided chain must not tag %q", e.Name)
 		}

@@ -161,6 +161,7 @@ type kernelSecurityView struct {
 // round-trip an item from /inbound/list back into /inbound/update.
 type inboundSecurityRequest struct {
 	kernel.Security
+	CertPEMSet bool `json:"certPemSet,omitempty"`
 	ACMEDNSSet bool `json:"acmeDnsSet,omitempty"`
 }
 
@@ -206,6 +207,7 @@ type inboundRequest struct {
 	NodeServerIP           string          `json:"nodeServerIp,omitempty"`
 	Network                string          `json:"network,omitempty"`
 	ShareAddress           string          `json:"shareAddress,omitempty"`
+	MuxPort                int             `json:"muxPort,omitempty"`
 	RelayCount             int             `json:"relayCount,omitempty"`
 	UploadBytes            int64           `json:"uploadBytes,omitempty"`
 	DownloadBytes          int64           `json:"downloadBytes,omitempty"`
@@ -1117,6 +1119,10 @@ func (h *Handler) saveManagedInbound(w http.ResponseWriter, row model.NodeInboun
 			if sec.CertMode == kernel.CertModeACME && sec.ACMEDNS == old.Security.ACMEDNS &&
 				sec.ACMEDNSKey == "" && sec.ACMEDNSSecret == "" {
 				sec.ACMEDNSKey, sec.ACMEDNSSecret = old.Security.ACMEDNSKey, old.Security.ACMEDNSSecret
+			}
+			if sec.Type == kernel.SecurityReality && sec.RealityNoSteal &&
+				sec.RealityFallbackPort == 0 && old.Security.RealityFallbackPort > 0 {
+				sec.RealityFallbackPort = old.Security.RealityFallbackPort
 			}
 		}
 	}
@@ -2035,7 +2041,7 @@ func (h *Handler) buildKernelApplyPayloadWithOverride(k *model.NodeKernel, realm
 	if enabled, proxyURL := h.getGithubProxyConfig(); enabled {
 		proxy = proxyURL
 	}
-	useXrayStats := k.KernelType == kernel.TypeXray && node != nil && !isLiteForwardMode(node.ForwardMode) && node.StatsCapable == 1 && nftCannotMark(node.NftError)
+	useXrayStats := k.KernelType == kernel.TypeXray && node != nil && !isLiteForwardMode(node.ForwardMode) && node.StatsCapable == 1 && strings.TrimSpace(node.NftError) != ""
 	cfgMap, _ := h.repo.GetConfigsByNames([]string{singboxNTPModeConfigKey, singboxCacheFileConfigKey})
 	ntpMode := strings.ToLower(strings.TrimSpace(cfgMap[singboxNTPModeConfigKey]))
 	singboxNTP := ntpMode == "always" || (ntpMode != "never" && node != nil && nftCannotMark(node.NftError))
@@ -2558,6 +2564,11 @@ func (h *Handler) pollNodeKernelsWith(nodeID int64, evenIfNone bool, triggerSubS
 		log.Printf("counter sequence failed: %v", err)
 		return
 	}
+	statsSequence, err := h.repo.NextCounterSnapshot(nodeID, "kernel_stats")
+	if err != nil {
+		log.Printf("stats counter sequence failed: %v", err)
+		return
+	}
 
 	res, err := h.sendNodeCommandWithTimeout(nodeID, "KernelStatus", map[string]interface{}{}, kernelCommandTimeout, false, false)
 	if err != nil {
@@ -2584,7 +2595,7 @@ func (h *Handler) pollNodeKernelsWith(nodeID int64, evenIfNone bool, triggerSubS
 	// node's nftables permission and StatsCapable flag. Re-render when that
 	// may have changed the config, including the first poll after an upgrade.
 	reapplied := map[int64]bool{}
-	if nftChanged || statsChanged || nftCannotMark(nftErr) {
+	if nftChanged || statsChanged || strings.TrimSpace(nftErr) != "" {
 		for _, k := range kernels {
 			if k.AppliedHash != k.ConfigHash || k.ConfigHash == "" {
 				continue // never applied, or a failed apply left for the user
@@ -2668,10 +2679,11 @@ func (h *Handler) pollNodeKernelsWith(nodeID int64, evenIfNone bool, triggerSubS
 	if !hasNftTraffic && !hasStatsTraffic {
 		return
 	}
-	var samples []repo.InboundCounterSample
-	var realmCounters []agentKernelCounter
-	if status.NftAvailable {
-		samples = make([]repo.InboundCounterSample, 0, len(status.Counters))
+	nftApplied := false
+	statsApplied := false
+	if hasNftTraffic {
+		samples := make([]repo.InboundCounterSample, 0, len(status.Counters))
+		var realmCounters []agentKernelCounter
 		for _, c := range status.Counters {
 			if _, ok := kernel.RealmForwardID(c.InboundID); ok {
 				realmCounters = append(realmCounters, c)
@@ -2685,57 +2697,46 @@ func (h *Handler) pollNodeKernelsWith(nodeID int64, evenIfNone bool, triggerSubS
 				Bytes:     c.Bytes,
 			})
 		}
-	}
-	snapshotEpoch := status.Epoch
-	if snapshotEpoch == "" {
-		snapshotEpoch = status.StatsEpoch
-	}
-	var batch flowUploadBatch
-	var quotas map[int64]*model.UserQuotaView
-	applied, err := h.repo.ApplyCounterSnapshot(nodeID, "kernel", sequence, snapshotEpoch, func(tx *repo.Repository) error {
-		if status.NftAvailable && len(status.Users) > 0 {
-			users := make([]repo.SubscriptionCounterSample, 0, len(status.Users))
-			for _, c := range status.Users {
-				users = append(users, repo.SubscriptionCounterSample{SubscriptionID: c.ID, Direction: c.Dir, Bytes: c.Bytes})
+		var batch flowUploadBatch
+		var quotas map[int64]*model.UserQuotaView
+		var err error
+		nftApplied, err = h.repo.ApplyCounterSnapshot(nodeID, "kernel", sequence, status.Epoch, func(tx *repo.Repository) error {
+			if len(status.Users) > 0 {
+				users := make([]repo.SubscriptionCounterSample, 0, len(status.Users))
+				for _, c := range status.Users {
+					users = append(users, repo.SubscriptionCounterSample{SubscriptionID: c.ID, Direction: c.Dir, Bytes: c.Bytes})
+				}
+				if err := tx.ApplySubscriptionCounterSamples(nodeID, status.Epoch, users, now); err != nil {
+					return err
+				}
 			}
-			if err := tx.ApplySubscriptionCounterSamples(nodeID, status.Epoch, users, now); err != nil {
+			if err := tx.ApplyInboundCounterSamples(samples, now); err != nil {
 				return err
 			}
+			batch, quotas, err = (&Handler{repo: tx}).applyRealmCountersTx(nodeID, status.Epoch, realmCounters, time.UnixMilli(now))
+			return err
+		})
+		if err != nil {
+			log.Printf("kernel nft traffic apply failed node_id=%d err=%v", nodeID, err)
+		} else if nftApplied {
+			h.enforceFlowUploadBatch(nodeID, batch, quotas)
 		}
-		if len(status.StatsUsers) > 0 {
-			statsEpoch := status.StatsEpoch
-			if statsEpoch == "" {
-				statsEpoch = snapshotEpoch
-			}
+	}
+	if hasStatsTraffic {
+		var err error
+		statsApplied, err = h.repo.ApplyCounterSnapshot(nodeID, "kernel_stats", statsSequence, status.StatsEpoch, func(tx *repo.Repository) error {
 			users := make([]repo.SubscriptionCounterSample, 0, len(status.StatsUsers))
 			for _, c := range status.StatsUsers {
 				users = append(users, repo.SubscriptionCounterSample{SubscriptionID: c.ID, Direction: c.Dir, Source: "stats", Bytes: c.Bytes})
 			}
-			if err := tx.ApplySubscriptionCounterSamples(nodeID, statsEpoch, users, now); err != nil {
-				return err
-			}
+			return tx.ApplySubscriptionCounterSamples(nodeID, status.StatsEpoch, users, now)
+		})
+		if err != nil {
+			log.Printf("kernel stats traffic apply failed node_id=%d err=%v", nodeID, err)
 		}
-		if status.NftAvailable {
-			if err := tx.ApplyInboundCounterSamples(samples, now); err != nil {
-				return err
-			}
-			var err error
-			batch, quotas, err = (&Handler{repo: tx}).applyRealmCountersTx(nodeID, status.Epoch, realmCounters, time.UnixMilli(now))
-			return err
-		}
-		return nil
-	})
-	if err != nil {
-		log.Printf("kernel traffic apply failed node_id=%d err=%v", nodeID, err)
-		return
 	}
-	if applied {
-		if status.NftAvailable {
-			h.enforceFlowUploadBatch(nodeID, batch, quotas)
-		}
-		if triggerSubSync && (len(status.Users) > 0 || len(status.StatsUsers) > 0) {
-			h.syncSubscriptions(time.UnixMilli(now))
-		}
+	if triggerSubSync && ((nftApplied && len(status.Users) > 0) || (statsApplied && len(status.StatsUsers) > 0)) {
+		h.syncSubscriptions(time.UnixMilli(now))
 	}
 
 }

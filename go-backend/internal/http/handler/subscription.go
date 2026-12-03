@@ -28,20 +28,8 @@ var subSyncMu sync.Mutex
 
 // subPipeline is the JSON form of kernel.SubOptions stored per subscription.
 type subPipeline struct {
-	Lines        string   `json:"lines"`
-	Regions      []string `json:"regions"`
-	Protocols    []string `json:"protocols"`
-	Include      string   `json:"include"`
-	Exclude      string   `json:"exclude"`
-	Rename       string   `json:"rename"`
-	AddFlag      bool     `json:"addFlag"`
-	Prefix       string   `json:"prefix"`
-	Dedupe       bool     `json:"dedupe"`
-	Sort         string   `json:"sort"`
 	NodeOrder    []string `json:"nodeOrder,omitempty"`
 	RegionGroups bool     `json:"regionGroups"`
-	ChainLanding string   `json:"chainLanding"`
-	ChainRelay   string   `json:"chainRelay"`
 	Rules        bool     `json:"rules"`
 	RuleGroups   []string `json:"ruleGroups"`
 	// ChainLandingNames / ChainRelayNames are the nodes picked for the
@@ -65,7 +53,6 @@ type subPipeline struct {
 	// matches; ChainDropUnused leaves the rest of its nodes out.
 	ChainSourceFilters map[int64]string `json:"chainSourceFilters,omitempty"`
 	ChainDropUnused    bool             `json:"chainDropUnused"`
-	Script             string           `json:"script"`
 	// Templates picks a subscription template per kind (kernel.TemplateClash,
 	// ...): template ids; a kind without one renders the built-in profile.
 	Templates map[string]int64 `json:"templates,omitempty"`
@@ -76,13 +63,12 @@ type subPipeline struct {
 }
 
 // options are the subscription's own steps: the chain, region groups and
-// rules. Its nodes come processed from its node groups; the node fields
-// here (Lines ... Script) are what older versions stored and are ignored.
+// rules. Its nodes come processed from its node groups.
 func (p subPipeline) options() kernel.SubOptions {
 	return kernel.SubOptions{
 		NodeOrder:    p.NodeOrder,
-		RegionGroups: p.RegionGroups, ChainLanding: p.ChainLanding, ChainRelay: p.ChainRelay,
-		Rules: p.Rules, RuleGroups: p.RuleGroups,
+		RegionGroups: p.RegionGroups,
+		Rules:        p.Rules, RuleGroups: p.RuleGroups,
 		ChainLandingNames: p.ChainLandingNames, ChainRelayNames: p.ChainRelayNames,
 		ChainLandingSources: p.ChainLandingSources, ChainRelaySources: p.ChainRelaySources,
 		ChainLandingOwn: p.ChainLandingOwn, ChainNoneNames: p.ChainNoneNames, ChainHideRelays: p.ChainHideRelays, ChainRelayAuto: p.ChainRelayAuto,
@@ -92,9 +78,6 @@ func (p subPipeline) options() kernel.SubOptions {
 }
 
 func (p *subPipeline) normalize() error {
-	// Node processing is the node groups' (see groupPipeline).
-	p.Lines, p.Include, p.Exclude, p.Rename, p.Prefix, p.Sort, p.Script = "", "", "", "", "", "", ""
-	p.Regions, p.Protocols, p.AddFlag, p.Dedupe = []string{}, []string{}, false, false
 	if len(p.NodeOrder) > 10000 {
 		return errText("手动排序的节点过多")
 	}
@@ -110,11 +93,6 @@ func (p *subPipeline) normalize() error {
 		}
 	}
 	p.NodeOrder = ordered
-	p.ChainLanding = strings.TrimSpace(p.ChainLanding)
-	p.ChainRelay = strings.TrimSpace(p.ChainRelay)
-	if len(p.ChainLanding) > 1000 || len(p.ChainRelay) > 1000 {
-		return errText("规则太长")
-	}
 	p.RuleGroups = kernel.NormalizeRuleGroups(p.RuleGroups)
 	var err error
 	if p.ChainLandingNames, err = normalizeNames(p.ChainLandingNames); err != nil {
@@ -160,12 +138,6 @@ func (p *subPipeline) normalize() error {
 func parsePipeline(raw string) subPipeline {
 	var p subPipeline
 	_ = json.Unmarshal([]byte(raw), &p)
-	if p.Regions == nil {
-		p.Regions = []string{}
-	}
-	if p.Protocols == nil {
-		p.Protocols = []string{}
-	}
 	if p.RuleGroups == nil {
 		p.RuleGroups = []string{}
 	}
@@ -342,7 +314,7 @@ func subTrafficSince(s *model.Subscription) int64 {
 
 // subDueReset reports whether the monthly reset is due.
 func subDueReset(s *model.Subscription, now time.Time) bool {
-	if s.ResetDay <= 0 || !isShare(s) {
+	if s.ResetDay <= 0 {
 		return false
 	}
 	return s.TrafficResetTime < lastResetAt(s.ResetDay, now).UnixMilli()
@@ -361,8 +333,6 @@ func (h *Handler) applyUserCounters(nodeID int64, epoch string, counters []agent
 	}
 	h.syncSubscriptions(time.UnixMilli(now))
 }
-
-func isShare(s *model.Subscription) bool { return s.Kind == model.SubscriptionShare }
 
 func kernelUser(s *model.Subscription) kernel.User {
 	return kernel.User{ID: s.ID, UUID: s.UUID, Password: s.Password}
@@ -389,7 +359,7 @@ func (h *Handler) activeUsersByInboundWithTracking(now time.Time) (map[int64][]k
 	tracked := map[int64]bool{}
 	for i := range subs {
 		s := &subs[i]
-		if !isShare(s) || !subActive(s, now) {
+		if !subActive(s, now) {
 			continue
 		}
 		if c == nil {
@@ -462,7 +432,7 @@ func (h *Handler) syncSubscriptions(now time.Time) {
 				s.IPSuspendedUntil = 0
 			}
 		}
-		active := boolToInt(isShare(s) && subActive(s, now))
+		active := boolToInt(subActive(s, now))
 		if active == s.AppliedActive {
 			continue
 		}
@@ -500,7 +470,6 @@ func (h *Handler) runSubscriptionLoop(ctx context.Context) {
 type subscriptionView struct {
 	ID    int64  `json:"id"`
 	Name  string `json:"name"`
-	Kind  string `json:"kind"`
 	Token string `json:"token"`
 	Path  string `json:"path"`
 	// GroupIDs are the node groups it lists, in order.
@@ -625,29 +594,27 @@ func (h *Handler) subscriptionViewWithIPStats(s *model.Subscription, c *subConte
 	}
 	shared := []int64{}
 	unmetered := []int64{}
-	if isShare(s) {
-		for _, id := range ids {
-			row := byID[id]
-			if isExternalInbound(&row) {
-				shared = append(shared, id)
-				continue
+	for _, id := range ids {
+		row := byID[id]
+		if isExternalInbound(&row) {
+			shared = append(shared, id)
+			continue
+		}
+		in, err := inboundFromModel(row)
+		if err != nil {
+			continue
+		}
+		if !in.SupportsUsers() {
+			shared = append(shared, id)
+			continue
+		}
+		if node := c.nodes[row.NodeID]; node != nil {
+			kernelType := ""
+			if k := c.kernels[row.KernelID]; k != nil {
+				kernelType = k.KernelType
 			}
-			in, err := inboundFromModel(row)
-			if err != nil {
-				continue
-			}
-			if !in.SupportsUsers() {
-				shared = append(shared, id)
-				continue
-			}
-			if node := c.nodes[row.NodeID]; node != nil {
-				kernelType := ""
-				if k := c.kernels[row.KernelID]; k != nil {
-					kernelType = k.KernelType
-				}
-				if isLiteForwardMode(node.ForwardMode) || !meteredSSAllowed(node, kernelType) {
-					unmetered = append(unmetered, id)
-				}
+			if isLiteForwardMode(node.ForwardMode) || !meteredSSAllowed(node, kernelType) {
+				unmetered = append(unmetered, id)
 			}
 		}
 	}
@@ -661,7 +628,7 @@ func (h *Handler) subscriptionViewWithIPStats(s *model.Subscription, c *subConte
 		suspendedUntil = s.IPSuspendedUntil
 	}
 	return subscriptionView{
-		ID: s.ID, Name: s.Name, Kind: s.Kind, Token: s.Token, Path: "/api/v1/open_api/sub/" + s.Token,
+		ID: s.ID, Name: s.Name, Token: s.Token, Path: "/api/v1/open_api/sub/" + s.Token,
 		GroupIDs: groupIDs, SharedIDs: shared, UnmeteredIDs: unmetered, Options: pipe,
 		ExpireTime: s.ExpireTime, Enabled: s.Enabled == 1, Active: subActive(s, now), Remark: s.Remark,
 		Pinned: s.Pinned == 1, Group: s.GroupName, Tags: parseSubscriptionTags(s.Tags),
@@ -718,7 +685,6 @@ func (h *Handler) subscriptionList(w http.ResponseWriter, r *http.Request) {
 type subscriptionRequest struct {
 	ID         int64        `json:"id"`
 	Name       *string      `json:"name"`
-	Kind       string       `json:"kind"`
 	GroupIDs   *[]int64     `json:"groupIds"`
 	Options    *subPipeline `json:"options"`
 	ExpireTime *int64       `json:"expireTime"`
@@ -769,8 +735,6 @@ func (req *subscriptionRequest) validate(c *subContext, existing *model.Subscrip
 		return errText("请填写名称（最多 100 个字）")
 	}
 
-	// Every subscription has its own credentials.
-	req.Kind = model.SubscriptionShare
 	if req.ExpireTime != nil && *req.ExpireTime < 0 {
 		zero := int64(0)
 		req.ExpireTime = &zero
@@ -873,9 +837,7 @@ func (h *Handler) subscriptionSave(w http.ResponseWriter, r *http.Request) {
 			response.WriteJSON(w, response.ErrDefault("订阅不存在"))
 			return
 		}
-		if isShare(s) {
-			before = c.inboundIDs(s)
-		}
+		before = c.inboundIDs(s)
 	}
 	err = req.validate(c, s)
 	if err == nil {
@@ -893,8 +855,7 @@ func (h *Handler) subscriptionSave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.Name = *req.Name
-	s.Kind = req.Kind
-	if isShare(s) && (s.UUID == "" || s.Password == "") {
+	if s.UUID == "" || s.Password == "" {
 		s.UUID, s.Password = newUUID(), randomHex(16)
 	}
 	s.GroupIDs = repo.FormatGroupIDs(*req.GroupIDs)
@@ -950,7 +911,7 @@ func (h *Handler) subscriptionSave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.UpdatedTime = now.UnixMilli()
-	wantActive := boolToInt(isShare(s) && subActive(s, now))
+	wantActive := boolToInt(subActive(s, now))
 	isCreate := s.ID == 0
 	if isCreate {
 		s.AppliedActive = 0
@@ -959,23 +920,18 @@ func (h *Handler) subscriptionSave(w http.ResponseWriter, r *http.Request) {
 		response.WriteJSON(w, response.Err(-2, err.Error()))
 		return
 	}
-	push := before
-	if isShare(s) {
-		push = append(push, c.inboundIDs(s)...)
-	}
+	push := append(before, c.inboundIDs(s)...)
 	msg := "操作成功"
 	if len(push) == 0 {
-		if isShare(s) {
-			_ = h.repo.UpdateSubscriptionApplied(s.ID, wantActive)
-		}
+		_ = h.repo.UpdateSubscriptionApplied(s.ID, wantActive)
 	} else if err := h.applyKernelsForInbounds(push); err != nil {
-		if isShare(s) && s.AppliedActive == wantActive {
+		if s.AppliedActive == wantActive {
 			// Ensure syncSubscriptions retries pushing updated groups/settings
 			// even if the active flag itself did not flip.
 			_ = h.repo.UpdateSubscriptionApplied(s.ID, 1-wantActive)
 		}
 		msg = "已保存，但下发到服务器失败: " + err.Error()
-	} else if isShare(s) {
+	} else {
 		_ = h.repo.UpdateSubscriptionApplied(s.ID, wantActive)
 	}
 	response.WriteJSON(w, response.R{Code: 0, Msg: msg, Data: h.withUserName(h.subscriptionView(s, c, now), nil), TS: time.Now().UnixMilli()})
@@ -1000,10 +956,8 @@ func (h *Handler) subscriptionDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var push []int64
-	if isShare(s) {
-		if c, err := h.loadSubContext(); err == nil {
-			push = c.inboundIDs(s)
-		}
+	if c, err := h.loadSubContext(); err == nil {
+		push = c.inboundIDs(s)
 	}
 	if err := h.repo.DeleteSubscription(id); err != nil {
 		response.WriteJSON(w, response.Err(-2, err.Error()))
@@ -1033,7 +987,7 @@ func (h *Handler) subscriptionReset(w http.ResponseWriter, r *http.Request) {
 	msg := "操作成功"
 	if len(push) > 0 {
 		if err := h.applyKernelsForInbounds(push); err != nil {
-			if isShare(s) && subActive(s, now) {
+			if subActive(s, now) {
 				// Force syncSubscriptions to retry pushing rotated credentials.
 				_ = h.repo.UpdateSubscriptionApplied(s.ID, 0)
 			}
@@ -1047,9 +1001,7 @@ func (h *Handler) subscriptionReset(w http.ResponseWriter, r *http.Request) {
 // returning the inbounds whose kernels must drop the old ones.
 func (h *Handler) resetSubscriptionLink(s *model.Subscription) (*subContext, []int64, error) {
 	s.Token = randomHex(16)
-	if isShare(s) {
-		s.UUID, s.Password = newUUID(), randomHex(16)
-	}
+	s.UUID, s.Password = newUUID(), randomHex(16)
 	s.UpdatedTime = time.Now().UnixMilli()
 	if err := h.repo.SaveSubscription(s); err != nil {
 		return nil, nil, err
@@ -1058,10 +1010,7 @@ func (h *Handler) resetSubscriptionLink(s *model.Subscription) (*subContext, []i
 	if err != nil {
 		return nil, nil, err
 	}
-	var push []int64
-	if isShare(s) {
-		push = c.inboundIDs(s)
-	}
+	push := c.inboundIDs(s)
 	return c, push, nil
 }
 
@@ -1073,7 +1022,7 @@ func (h *Handler) pollSubscriptionNodes(c *subContext, s *model.Subscription) {
 }
 
 func (h *Handler) pollSubscriptionNodesWithSeen(c *subContext, s *model.Subscription, seen map[int64]bool) {
-	if h == nil || c == nil || s == nil || !isShare(s) {
+	if h == nil || c == nil || s == nil {
 		return
 	}
 	if seen == nil {
@@ -1393,24 +1342,18 @@ func (h *Handler) subscriptionBatch(w http.ResponseWriter, r *http.Request) {
 			s.Enabled = 1
 			s.IPSuspendedUntil = 0
 			h.onlineIPStore().clearBreach(s.ID)
-			if isShare(s) {
-				appliedTargets = append(appliedTargets, appliedTarget{id: s.ID, wantActive: boolToInt(subActive(s, now))})
-			}
+			appliedTargets = append(appliedTargets, appliedTarget{id: s.ID, wantActive: boolToInt(subActive(s, now))})
 			needsPush = true
 		case "disable":
 			s.Enabled = 0
 			s.IPSuspendedUntil = 0
 			h.onlineIPStore().clearBreach(s.ID)
-			if isShare(s) {
-				appliedTargets = append(appliedTargets, appliedTarget{id: s.ID, wantActive: 0})
-			}
+			appliedTargets = append(appliedTargets, appliedTarget{id: s.ID, wantActive: 0})
 			needsPush = true
 		case "unsuspend":
 			s.IPSuspendedUntil = 0
 			h.onlineIPStore().clearBreach(s.ID)
-			if isShare(s) {
-				appliedTargets = append(appliedTargets, appliedTarget{id: s.ID, wantActive: boolToInt(subActive(s, now))})
-			}
+			appliedTargets = append(appliedTargets, appliedTarget{id: s.ID, wantActive: boolToInt(subActive(s, now))})
 			needsPush = true
 		case "extend-days":
 			if s.ExpireTime > nowMs {
@@ -1420,9 +1363,7 @@ func (h *Handler) subscriptionBatch(w http.ResponseWriter, r *http.Request) {
 				endOfDay := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 23, 59, 59, 0, loc)
 				s.ExpireTime = endOfDay.AddDate(0, 0, req.Days).UnixMilli()
 			}
-			if isShare(s) {
-				appliedTargets = append(appliedTargets, appliedTarget{id: s.ID, wantActive: boolToInt(subActive(s, now))})
-			}
+			appliedTargets = append(appliedTargets, appliedTarget{id: s.ID, wantActive: boolToInt(subActive(s, now))})
 			needsPush = true
 		case "reset-traffic":
 			h.pollSubscriptionNodesWithSeen(c, s, polledNodes)
@@ -1469,7 +1410,7 @@ func (h *Handler) subscriptionBatch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		updated++
-		if needsPush && isShare(s) {
+		if needsPush {
 			push = append(push, c.inboundIDs(s)...)
 		}
 	}

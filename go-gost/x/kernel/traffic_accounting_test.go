@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestNftSyncPreservesOffsetsAcrossTableRebuild(t *testing.T) {
@@ -226,5 +228,71 @@ func TestManagerStatsStatePersistsAcrossRestarts(t *testing.T) {
 	}
 	if len(users2) != 2 || users2[0] != (UserCounter{ID: 7, Dir: "down", Bytes: 4200}) || users2[1] != (UserCounter{ID: 7, Dir: "up", Bytes: 1500}) {
 		t.Fatalf("restored stats mismatch: %+v", users2)
+	}
+}
+
+func TestManagerStatsDrainConcurrencySerialization(t *testing.T) {
+	oldRunner, oldAvail := nftRunner, nftAvailable
+	nftAvailable = func() error { return nil }
+	nftRunner = func(ctx context.Context, stdin string, args ...string) ([]byte, error) {
+		return nil, nil
+	}
+	t.Cleanup(func() {
+		nftRunner, nftAvailable = oldRunner, oldAvail
+	})
+
+	m := NewManager(t.TempDir())
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var call atomic.Int32
+	m.SetStatsQuerier(func(ctx context.Context, addr string) ([]UserCounter, error) {
+		if call.Add(1) == 1 {
+			close(entered)
+			<-release
+			return []UserCounter{{ID: 9, Dir: "down", Bytes: 8192}}, nil
+		}
+		return nil, nil
+	})
+	p := newProcess("true", nil, t.TempDir(), &logRing{})
+	close(p.done)
+	m.instances["xray"] = &instance{
+		statsAddr: "127.0.0.1:19850",
+		procs:     []*process{p},
+		req:       ApplyRequest{Type: "xray", Enabled: true, StatsAddr: "127.0.0.1:19850"},
+	}
+
+	// Start simulated background ticker drain and wait until it resets Xray counters in-flight.
+	drainDone := make(chan struct{})
+	go func() {
+		m.drainAllStats()
+		close(drainDone)
+	}()
+	<-entered
+
+	// Concurrent Status() (e.g. panel reset poll) must wait for the in-flight drain to commit!
+	statusCh := make(chan Status, 1)
+	go func() {
+		statusCh <- m.Status("")
+	}()
+	time.Sleep(40 * time.Millisecond)
+	close(release)
+	<-drainDone
+
+	st := <-statusCh
+	if len(st.StatsUsers) != 1 || st.StatsUsers[0] != (UserCounter{ID: 9, Dir: "down", Bytes: 8192}) {
+		t.Fatalf("Status missed in-flight drained stats bytes: %+v", st.StatsUsers)
+	}
+}
+
+func TestNftScriptLoopbackAndMultiRebuildConservation(t *testing.T) {
+	script := nftScript(
+		expandPorts([]Port{{InboundID: 1, Port: 443, Network: "tcp"}}),
+		nil,
+		nil,
+		sortedUsers([]int64{10, 20}),
+		nil,
+	)
+	if !strings.Contains(script, "ct direction reply ct mark 0x4656000a counter name udown_10") {
+		t.Fatalf("missing ct direction reply guard against loopback double counting:\n%s", script)
 	}
 }

@@ -257,7 +257,9 @@ func migrateSpeedLimitTunnelBinding(db *gorm.DB) error {
 		return errors.New("nil db")
 	}
 
-	if !db.Migrator().HasTable(&model.SpeedLimit{}) {
+	if !db.Migrator().HasTable(&model.SpeedLimit{}) ||
+		!db.Migrator().HasColumn(&model.SpeedLimit{}, "tunnel_id") ||
+		!db.Migrator().HasColumn(&model.SpeedLimit{}, "tunnel_name") {
 		return nil
 	}
 

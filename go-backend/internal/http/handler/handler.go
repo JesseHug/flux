@@ -533,10 +533,6 @@ func (h *Handler) getConfigByName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	configName := strings.ToLower(strings.TrimSpace(req.Name))
-	if configName == "license_key" || configName == "license_machine_id" || configName == "machine_fingerprint" {
-		response.WriteJSON(w, response.Err(403, "禁止访问系统授权凭据"))
-		return
-	}
 	if repo.IsSensitiveConfigKey(configName) && !isAdminRequest(r) {
 		response.WriteJSON(w, response.Err(403, "禁止访问敏感配置"))
 		return
@@ -574,9 +570,6 @@ func (h *Handler) getConfigs(w http.ResponseWriter, r *http.Request) {
 	if !isAdminRequest(r) {
 		cfgMap = repo.FilterSensitiveConfigs(cfgMap)
 	}
-	delete(cfgMap, "license_key")
-	delete(cfgMap, "license_machine_id")
-	delete(cfgMap, "machine_fingerprint")
 	// The Gist token and password are never sent back, to admins either.
 	delete(cfgMap, gistConfigToken)
 	delete(cfgMap, gistConfigPassword)

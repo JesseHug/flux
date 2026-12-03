@@ -156,6 +156,19 @@ export const REALITY_RECOMMENDED_DOMAINS = [
   "cpan.org",
 ] as const;
 
+export const UTLS_FINGERPRINT_OPTIONS = [
+  { key: "chrome", label: "Chrome（默认）" },
+  { key: "firefox", label: "Firefox" },
+  { key: "safari", label: "Safari" },
+  { key: "ios", label: "iOS" },
+  { key: "android", label: "Android" },
+  { key: "edge", label: "Edge" },
+  { key: "360", label: "360" },
+  { key: "qq", label: "QQ" },
+  { key: "random", label: "随机 (random)" },
+  { key: "randomized", label: "随机化 (randomized)" },
+] as const;
+
 export const KERNEL_STATUS: Record<
   string,
   { label: string; color: "success" | "warning" | "danger" | "default" }
@@ -916,7 +929,10 @@ export function toPayload(form: InboundForm): InboundMutationPayload {
       type: form.securityType,
       sni: form.sni.trim() || undefined,
       alpn: form.alpn.trim() ? splitList(form.alpn) : undefined,
-      fingerprint: form.fingerprint.trim() || undefined,
+      fingerprint:
+        form.securityType !== "none"
+          ? form.fingerprint.trim() || undefined
+          : undefined,
       certMode: form.securityType === "tls" ? form.certMode : undefined,
       certPem:
         form.securityType === "tls" && form.certMode === "pem"

@@ -10,6 +10,8 @@ export interface NodeApiItem {
   notifyEvents?: NodeNotifyEvents;
   /** Why the agent cannot use nftables (no permission, not installed). */
   nftError?: string;
+  /** Whether the agent supports Xray StatsService per-user traffic counting. */
+  statsCapable?: boolean;
   version?: string;
   remark?: string;
   expiryTime?: number;
@@ -143,8 +145,6 @@ export interface SpeedLimitApiItem {
   status: number;
   createdTime: string;
   updatedTime: string;
-  uploadSpeed?: number;
-  downloadSpeed?: number;
   [key: string]: unknown;
 }
 
@@ -1062,6 +1062,7 @@ export interface InboundMutationPayload {
   rateUpMbps?: number;
   rateDownMbps?: number;
   enabled?: boolean;
+  tags?: string[];
   cdn?: InboundCDNConfig;
 }
 

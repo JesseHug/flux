@@ -1,7 +1,6 @@
 package repo
 
 import (
-	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -10,14 +9,6 @@ import (
 
 	"gorm.io/gorm"
 )
-
-// NodeGroupOptionKeys are the keys of a subscription's options that
-// process its nodes; on upgrade they move into the subscription's own node
-// group. The rest (chain, rules, templates) stays with the subscription.
-var NodeGroupOptionKeys = []string{
-	"lines", "regions", "protocols", "include", "exclude", "rename",
-	"addFlag", "prefix", "dedupe", "sort", "script",
-}
 
 func (r *Repository) ListNodeGroups() ([]model.NodeGroup, error) {
 	if r == nil || r.db == nil {
@@ -87,79 +78,4 @@ func FormatGroupIDs(ids []int64) string {
 		parts = append(parts, strconv.FormatInt(id, 10))
 	}
 	return strings.Join(parts, ",")
-}
-
-// GroupLegacySubscriptions gives subscriptions without node groups (an
-// older backup restored, rows written by hand) a group of their own.
-func (r *Repository) GroupLegacySubscriptions() error {
-	if r == nil || r.db == nil {
-		return errors.New("repository not initialized")
-	}
-	var n int64
-	if err := r.db.Model(&model.Subscription{}).Where("group_ids = ''").Count(&n).Error; err != nil || n == 0 {
-		return err
-	}
-	return groupLegacySubscriptions(r.db, unixMilliNow())
-}
-
-// groupLegacySubscriptions gives every subscription without node groups
-// (from before they existed, or restored from an older backup) a group of
-// its own: its sources, the remote sources its chain used (their nodes were
-// part of it), and its node processing. The subscription's own columns are
-// left as they were, for a downgrade.
-func groupLegacySubscriptions(db *gorm.DB, now int64) error {
-	var subs []model.Subscription
-	if err := db.Where("group_ids = ''").Order("inx ASC, id ASC").Find(&subs).Error; err != nil {
-		return err
-	}
-	if len(subs) == 0 {
-		return nil
-	}
-	var inx int64
-	if err := db.Model(&model.NodeGroup{}).Select("COALESCE(MAX(inx), 0)").Scan(&inx).Error; err != nil {
-		return err
-	}
-	return db.Transaction(func(tx *gorm.DB) error {
-		for _, s := range subs {
-			raw := map[string]json.RawMessage{}
-			_ = json.Unmarshal([]byte(s.Options), &raw)
-			nodeOpts := map[string]json.RawMessage{}
-			for _, k := range NodeGroupOptionKeys {
-				if v, ok := raw[k]; ok {
-					nodeOpts[k] = v
-				}
-			}
-			opts, _ := json.Marshal(nodeOpts)
-
-			sources := ParseGroupIDs(s.SourceIDs)
-			seen := map[int64]bool{}
-			for _, id := range sources {
-				seen[id] = true
-			}
-			for _, key := range []string{"chainLandingSources", "chainRelaySources"} {
-				var ids []int64
-				_ = json.Unmarshal(raw[key], &ids)
-				for _, id := range ids {
-					if id > 0 && !seen[id] {
-						seen[id] = true
-						sources = append(sources, id)
-					}
-				}
-			}
-
-			inx++
-			g := model.NodeGroup{
-				Name: s.Name, SourceAll: s.SourceAll, InboundIDs: s.InboundIDs, SourceIDs: FormatGroupIDs(sources),
-				Options: string(opts), Inx: int(inx), CreatedTime: now, UpdatedTime: now,
-			}
-			if err := tx.Create(&g).Error; err != nil {
-				return err
-			}
-			if err := tx.Model(&model.Subscription{}).Where("id = ?", s.ID).
-				Update("group_ids", strconv.FormatInt(g.ID, 10)).Error; err != nil {
-				return err
-			}
-		}
-		return nil
-	})
 }

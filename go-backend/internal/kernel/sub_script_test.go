@@ -83,8 +83,6 @@ func TestChainByPickedNames(t *testing.T) {
 	opts := SubOptions{
 		ChainLandingNames: []string{"美国 落地"},
 		ChainRelayNames:   []string{"香港 中转"},
-		// Picked names win over the old expressions.
-		ChainLanding: "日本", ChainRelay: "日本",
 		// Renaming doesn't break the picks: they match the original name.
 		Prefix: "x-",
 	}

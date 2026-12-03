@@ -5,7 +5,7 @@ import type {
   NodeGroupPreview,
   RemoteSourceItem,
 } from "@/api";
-import type { InboundApiItem } from "@/api/types";
+import type { InboundApiItem, NodeApiItem } from "@/api/types";
 
 import { useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
@@ -49,6 +49,20 @@ const usesSharedCredentials = (inbound: InboundApiItem) =>
     MULTI_USER_PROTOCOLS.has(inbound.protocol) ||
     inbound.settings.ssSubscriptionUsers
   );
+
+const isUnmeteredInbound = (
+  inbound: InboundApiItem,
+  nodeById: Map<number, NodeApiItem>,
+) => {
+  if (usesSharedCredentials(inbound)) return false;
+  const node = nodeById.get(inbound.nodeId);
+
+  if (!node) return false;
+  if (node.forwardMode === "lite") return true;
+  if (!node.nftError) return false;
+
+  return !(inbound.kernelType === "xray" && Boolean(node.statsCapable));
+};
 
 export const EMPTY_GROUP_OPTIONS: NodeGroupOptions = {
   lines: "",
@@ -241,6 +255,7 @@ export function NodeGroupEditor({
   draft,
   setDraft,
   inbounds,
+  nodes = [],
   sources,
   regions,
   usedBy,
@@ -250,6 +265,7 @@ export function NodeGroupEditor({
   draft: NodeGroupDraft;
   setDraft: (d: NodeGroupDraft) => void;
   inbounds: InboundApiItem[];
+  nodes?: NodeApiItem[];
   sources: RemoteSourceItem[];
   regions: string[];
   /** Subscriptions listing this group (an existing one). */
@@ -277,16 +293,23 @@ export function NodeGroupEditor({
       ),
     [inbounds],
   );
+  const nodeById = useMemo(
+    () => new Map(nodes.map((node) => [node.id, node])),
+    [nodes],
+  );
   const selfBuilt = inbounds.filter((i) => !i.external);
   // Nodes of a remote source are picked as the whole source.
   const imported = inbounds.filter((i) => i.external && !i.sourceId);
+  const isPicked = (i: InboundApiItem) =>
+    draft.sourceAll
+      ? i.enabled
+      : draft.inboundIds.includes(i.id) ||
+        draft.sourceIds.includes(i.sourceId ?? 0);
   const sharedPicked = inbounds.filter(
-    (i) =>
-      (draft.sourceAll
-        ? i.enabled
-        : draft.inboundIds.includes(i.id) ||
-          draft.sourceIds.includes(i.sourceId ?? 0)) &&
-      usesSharedCredentials(i),
+    (i) => isPicked(i) && usesSharedCredentials(i),
+  ).length;
+  const unmeteredPicked = inbounds.filter(
+    (i) => isPicked(i) && isUnmeteredInbound(i, nodeById),
   ).length;
 
   const runPreview = async () => {
@@ -373,9 +396,11 @@ export function NodeGroupEditor({
             {!i.enabled && (
               <span className="ml-1 text-xs text-default-400">已停用</span>
             )}
-            {usesSharedCredentials(i) && (
+            {usesSharedCredentials(i) ? (
               <span className="ml-1 text-xs text-warning">共用凭据</span>
-            )}
+            ) : isUnmeteredInbound(i, nodeById) ? (
+              <span className="ml-1 text-xs text-warning">不计入订阅流量</span>
+            ) : null}
           </Checkbox>
         ))}
       </div>
@@ -476,6 +501,13 @@ export function NodeGroupEditor({
                 <p className="text-xs text-warning">
                   其中 {sharedPicked}{" "}
                   个节点使用共用凭据，无法按订阅计量；订阅停用后，已导入的配置仍能连接。
+                </p>
+              )}
+              {unmeteredPicked > 0 && (
+                <p className="text-xs text-warning">
+                  其中 {unmeteredPicked} 个节点所在服务器未启用逐订阅计费（lite
+                  模式或无 nftables / Xray
+                  统计），将不计入订阅流量；订阅到期/停用仍会拦截连接。
                 </p>
               )}
             </Section>

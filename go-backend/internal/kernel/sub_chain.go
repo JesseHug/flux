@@ -66,42 +66,35 @@ func markChain(endpoints []Endpoint, opts SubOptions) []Endpoint {
 	return kept
 }
 
-// chainMatchers tell landing and relay nodes apart: by the picked names,
-// sources and own nodes when there are any, else by the name expressions.
-// Nil when unset.
+// chainMatchers tell landing and relay nodes apart by the picked names,
+// sources and own nodes. Nil when unset.
 func chainMatchers(opts SubOptions) (func(Endpoint) bool, func(Endpoint) bool) {
-	if len(opts.ChainLandingNames) > 0 || len(opts.ChainRelayNames) > 0 || len(opts.ChainLandingSources) > 0 ||
-		len(opts.ChainRelaySources) > 0 || opts.ChainLandingOwn {
-		landing, relay, none := toSet(opts.ChainLandingNames), toSet(opts.ChainRelayNames), toSet(opts.ChainNoneNames)
-		landingSrc, relaySrc := idSet(opts.ChainLandingSources), idSet(opts.ChainRelaySources)
-		filters := map[int64]*matcher{}
-		for id, expr := range opts.ChainSourceFilters {
-			if m, err := ParseMatcher(expr); err == nil && m != nil {
-				filters[id] = m
-			}
-		}
-		// A picked name decides; otherwise the node's source (narrowed by
-		// its filter) or ownership.
-		byGroup := func(e Endpoint) bool {
-			if landing[e.Original] || relay[e.Original] || none[e.Original] {
-				return false
-			}
-			m := filters[e.SourceID]
-			return m == nil || m.match(e.Original)
-		}
-		return func(e Endpoint) bool {
-				return landing[e.Original] || byGroup(e) && (landingSrc[e.SourceID] || opts.ChainLandingOwn && e.Proxy == nil && e.SourceID == 0)
-			}, func(e Endpoint) bool {
-				return relay[e.Original] || byGroup(e) && relaySrc[e.SourceID]
-			}
-	}
-	landing, _ := ParseMatcher(opts.ChainLanding)
-	relay, _ := ParseMatcher(opts.ChainRelay)
-	if landing == nil || relay == nil {
+	if len(opts.ChainLandingNames) == 0 && len(opts.ChainRelayNames) == 0 && len(opts.ChainLandingSources) == 0 &&
+		len(opts.ChainRelaySources) == 0 && !opts.ChainLandingOwn {
 		return nil, nil
 	}
-	return func(e Endpoint) bool { return landing.match(e.Name) || landing.match(e.Original) },
-		func(e Endpoint) bool { return relay.match(e.Name) || relay.match(e.Original) }
+	landing, relay, none := toSet(opts.ChainLandingNames), toSet(opts.ChainRelayNames), toSet(opts.ChainNoneNames)
+	landingSrc, relaySrc := idSet(opts.ChainLandingSources), idSet(opts.ChainRelaySources)
+	filters := map[int64]*matcher{}
+	for id, expr := range opts.ChainSourceFilters {
+		if m, err := ParseMatcher(expr); err == nil && m != nil {
+			filters[id] = m
+		}
+	}
+	// A picked name decides; otherwise the node's source (narrowed by
+	// its filter) or ownership.
+	byGroup := func(e Endpoint) bool {
+		if landing[e.Original] || relay[e.Original] || none[e.Original] {
+			return false
+		}
+		m := filters[e.SourceID]
+		return m == nil || m.match(e.Original)
+	}
+	return func(e Endpoint) bool {
+			return landing[e.Original] || byGroup(e) && (landingSrc[e.SourceID] || opts.ChainLandingOwn && e.Proxy == nil && e.SourceID == 0)
+		}, func(e Endpoint) bool {
+			return relay[e.Original] || byGroup(e) && relaySrc[e.SourceID]
+		}
 }
 
 // idSet holds the non-zero ids.

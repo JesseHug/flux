@@ -226,7 +226,7 @@ func (r *Repository) exportUsers() ([]model.UserBackup, error) {
 		b := model.UserBackup{
 			ID: u.ID, User: u.User, Pwd: u.Pwd, RoleID: u.RoleID,
 			ExpTime: u.ExpTime, Flow: u.Flow, FlowMiB: u.FlowMiB, InFlow: u.InFlow, OutFlow: u.OutFlow,
-			FlowResetTime: u.FlowResetTime, FlowResetAt: u.FlowResetAt, Num: u.Num,
+			FlowResetTime: u.FlowResetTime, FlowResetAt: u.FlowResetAt, Num: u.Num, MaxConn: u.MaxConn,
 			CreatedTime: u.CreatedTime, Status: u.Status,
 		}
 		if quota := quotaMap[u.ID]; quota != nil {
@@ -248,6 +248,24 @@ func (r *Repository) exportNodes() ([]model.NodeBackup, error) {
 	if err := r.db.Order("inx ASC, id ASC").Find(&nodes).Error; err != nil {
 		return nil, err
 	}
+	var sshConfigs []model.NodeSSHConfig
+	if err := r.db.Find(&sshConfigs).Error; err != nil {
+		return nil, err
+	}
+	sshByNodeID := make(map[int64]*model.NodeSSHConfigBackup, len(sshConfigs))
+	for _, cfg := range sshConfigs {
+		sshByNodeID[cfg.NodeID] = &model.NodeSSHConfigBackup{
+			Host:            cfg.Host,
+			Port:            cfg.Port,
+			Username:        cfg.Username,
+			AuthType:        cfg.AuthType,
+			Password:        cfg.Password.String,
+			PrivateKey:      cfg.PrivateKey.String,
+			Passphrase:      cfg.Passphrase.String,
+			SudoMode:        cfg.SudoMode,
+			LegacyNftTables: cfg.LegacyNftTables,
+		}
+	}
 	out := make([]model.NodeBackup, 0, len(nodes))
 	for _, n := range nodes {
 		b := model.NodeBackup{
@@ -257,8 +275,10 @@ func (r *Repository) exportNodes() ([]model.NodeBackup, error) {
 			CreatedTime: n.CreatedTime, Status: n.Status,
 			TCPListenAddr: n.TCPListenAddr, UDPListenAddr: n.UDPListenAddr,
 			Inx: n.Inx, IsRemote: n.IsRemote,
+			ForwardMode:    defaultNodeForwardMode(n.ForwardMode),
 			LatencyTargets: n.LatencyTargets,
 			NotifyEvents:   &n.NotifyEvents,
+			SSHConfig:      sshByNodeID[n.ID],
 		}
 		if n.ExpiryTime.Valid {
 			b.ExpiryTime = n.ExpiryTime.Int64
@@ -271,6 +291,9 @@ func (r *Repository) exportNodes() ([]model.NodeBackup, error) {
 		}
 		if n.ServerIPV6.Valid {
 			b.ServerIPv6 = n.ServerIPV6.String
+		}
+		if n.ExtraIPs.Valid {
+			b.ExtraIPs = n.ExtraIPs.String
 		}
 		if n.InterfaceName.Valid {
 			b.InterfaceName = n.InterfaceName.String
@@ -342,6 +365,9 @@ func (r *Repository) exportChainTunnels(tunnelID int64) ([]model.ChainTunnelBack
 		if c.Protocol.Valid {
 			b.Protocol = c.Protocol.String
 		}
+		if c.ConnectIP.Valid {
+			b.ConnectIP = c.ConnectIP.String
+		}
 		out = append(out, b)
 	}
 	return out, nil
@@ -359,6 +385,7 @@ func (r *Repository) exportForwards() ([]model.ForwardBackup, error) {
 			TunnelID: f.TunnelID, RemoteAddr: f.RemoteAddr, Strategy: f.Strategy,
 			InFlow: f.InFlow, OutFlow: f.OutFlow, CreatedTime: f.CreatedTime,
 			UpdatedTime: f.UpdatedTime, Status: f.Status, Inx: f.Inx,
+			MaxConn:              f.MaxConn,
 			IPMaxConn:            f.IPMaxConn,
 			ProxyProtocol:        f.ProxyProtocol,
 			ProxyProtocolReceive: f.ProxyProtocolReceive,
@@ -390,7 +417,7 @@ func (r *Repository) exportForwardPorts(forwardID int64) ([]model.ForwardPortBac
 	}
 	out := make([]model.ForwardPortBackup, 0, len(fps))
 	for _, fp := range fps {
-		out = append(out, model.ForwardPortBackup{NodeID: fp.NodeID, Port: fp.Port})
+		out = append(out, model.ForwardPortBackup{NodeID: fp.NodeID, Port: fp.Port, InIP: fp.InIP.String})
 	}
 	return out, nil
 }
@@ -643,6 +670,7 @@ func importUsers(tx *gorm.DB, users []model.UserBackup, now int64) (int, error) 
 			FlowResetTime:     u.FlowResetTime,
 			FlowResetAt:       u.FlowResetAt,
 			Num:               u.Num,
+			MaxConn:           u.MaxConn,
 			CreatedTime:       u.CreatedTime,
 			UpdatedTime:       sql.NullInt64{Int64: now, Valid: true},
 			Status:            status,
@@ -652,7 +680,7 @@ func importUsers(tx *gorm.DB, users []model.UserBackup, now int64) (int, error) 
 			Columns: []clause.Column{{Name: "id"}},
 			DoUpdates: clause.AssignmentColumns([]string{
 				"user", "pwd", "role_id", "exp_time", "flow", "flow_mib", "in_flow", "out_flow",
-				"flow_reset_time", "flow_reset_at", "num", "updated_time", "status", "password_changed_at",
+				"flow_reset_time", "flow_reset_at", "num", "max_conn", "updated_time", "status", "password_changed_at",
 			}),
 		}).Create(&item).Error
 		if err != nil {
@@ -726,6 +754,7 @@ func randomPasswordHash() (string, error) {
 func importNodes(tx *gorm.DB, nodes []model.NodeBackup, now int64) (int, error) {
 	count := 0
 	for _, n := range nodes {
+		forwardMode := defaultNodeForwardMode(n.ForwardMode)
 		item := model.Node{
 			ID:             n.ID,
 			Name:           n.Name,
@@ -736,6 +765,7 @@ func importNodes(tx *gorm.DB, nodes []model.NodeBackup, now int64) (int, error) 
 			ServerIP:       n.ServerIP,
 			ServerIPV4:     sql.NullString{String: n.ServerIPv4, Valid: true},
 			ServerIPV6:     sql.NullString{String: n.ServerIPv6, Valid: true},
+			ExtraIPs:       sql.NullString{String: n.ExtraIPs, Valid: n.ExtraIPs != ""},
 			Port:           n.Port,
 			InterfaceName:  sql.NullString{String: n.InterfaceName, Valid: true},
 			Version:        sql.NullString{String: n.Version, Valid: true},
@@ -749,15 +779,16 @@ func importNodes(tx *gorm.DB, nodes []model.NodeBackup, now int64) (int, error) 
 			UDPListenAddr:  n.UDPListenAddr,
 			Inx:            n.Inx,
 			IsRemote:       n.IsRemote,
+			ForwardMode:    forwardMode,
 			RemoteURL:      sql.NullString{String: n.RemoteURL, Valid: true},
 			RemoteToken:    sql.NullString{String: n.RemoteToken, Valid: true},
 			RemoteConfig:   sql.NullString{String: n.RemoteConfig, Valid: true},
 			LatencyTargets: n.LatencyTargets,
 		}
 		columns := []string{
-			"name", "remark", "expiry_time", "renewal_cycle", "secret", "server_ip", "server_ip_v4", "server_ip_v6", "port", "interface_name", "version",
+			"name", "remark", "expiry_time", "renewal_cycle", "secret", "server_ip", "server_ip_v4", "server_ip_v6", "extra_ips", "port", "interface_name", "version",
 			"http", "tls", "socks", "updated_time", "status", "tcp_listen_addr", "udp_listen_addr",
-			"inx", "is_remote", "remote_url", "remote_token", "remote_config",
+			"inx", "is_remote", "forward_mode", "remote_url", "remote_token", "remote_config", "latency_targets",
 		}
 		if n.NotifyEvents != nil {
 			item.NotifyEvents = *n.NotifyEvents
@@ -769,6 +800,46 @@ func importNodes(tx *gorm.DB, nodes []model.NodeBackup, now int64) (int, error) 
 		}).Create(&item).Error
 		if err != nil {
 			return count, err
+		}
+		if n.SSHConfig != nil {
+			port := n.SSHConfig.Port
+			if port <= 0 {
+				port = 22
+			}
+			authType := strings.TrimSpace(strings.ToLower(n.SSHConfig.AuthType))
+			if authType == "" {
+				authType = "private_key"
+			}
+			sudoMode := strings.TrimSpace(strings.ToLower(n.SSHConfig.SudoMode))
+			if sudoMode == "" {
+				sudoMode = "none"
+			}
+			sshRow := model.NodeSSHConfig{
+				NodeID:          n.ID,
+				Host:            strings.TrimSpace(n.SSHConfig.Host),
+				Port:            port,
+				Username:        strings.TrimSpace(n.SSHConfig.Username),
+				AuthType:        authType,
+				Password:        sql.NullString{String: n.SSHConfig.Password, Valid: n.SSHConfig.Password != ""},
+				PrivateKey:      sql.NullString{String: n.SSHConfig.PrivateKey, Valid: n.SSHConfig.PrivateKey != ""},
+				Passphrase:      sql.NullString{String: n.SSHConfig.Passphrase, Valid: n.SSHConfig.Passphrase != ""},
+				SudoMode:        sudoMode,
+				LegacyNftTables: n.SSHConfig.LegacyNftTables,
+				CreatedTime:     now,
+				UpdatedTime:     now,
+			}
+			if err := tx.Clauses(clause.OnConflict{
+				Columns: []clause.Column{{Name: "node_id"}},
+				DoUpdates: clause.AssignmentColumns([]string{
+					"host", "port", "username", "auth_type", "password", "private_key", "passphrase", "sudo_mode", "legacy_nft_tables", "updated_time",
+				}),
+			}).Create(&sshRow).Error; err != nil {
+				return count, err
+			}
+		} else if forwardMode != "nftables" {
+			if err := tx.Where("node_id = ?", n.ID).Delete(&model.NodeSSHConfig{}).Error; err != nil {
+				return count, err
+			}
 		}
 		count++
 	}
@@ -814,11 +885,12 @@ func importTunnels(tx *gorm.DB, tunnels []model.TunnelBackup, now int64) (int, e
 				Strategy:  sql.NullString{String: ct.Strategy, Valid: true},
 				Inx:       sql.NullInt64{Int64: int64(ct.Inx), Valid: true},
 				Protocol:  sql.NullString{String: ct.Protocol, Valid: true},
+				ConnectIP: sql.NullString{String: ct.ConnectIP, Valid: ct.ConnectIP != ""},
 			}
 			err = tx.Clauses(clause.OnConflict{
 				Columns: []clause.Column{{Name: "id"}},
 				DoUpdates: clause.AssignmentColumns([]string{
-					"chain_type", "node_id", "port", "strategy", "inx", "protocol",
+					"chain_type", "node_id", "port", "strategy", "inx", "protocol", "connect_ip",
 				}),
 			}).Create(&chainItem).Error
 			if err != nil {
@@ -855,6 +927,7 @@ func importForwards(tx *gorm.DB, forwards []model.ForwardBackup, now int64) (int
 			Status:               f.Status,
 			Inx:                  f.Inx,
 			SpeedID:              sql.NullInt64{Int64: nullableBackupInt64(f.SpeedID), Valid: f.SpeedID != nil && *f.SpeedID > 0},
+			MaxConn:              f.MaxConn,
 			IPMaxConn:            f.IPMaxConn,
 			IPSpeedID:            sql.NullInt64{Int64: nullableBackupInt64(f.IPSpeedID), Valid: f.IPSpeedID != nil && *f.IPSpeedID > 0},
 			ProxyProtocol:        f.ProxyProtocol,
@@ -865,7 +938,7 @@ func importForwards(tx *gorm.DB, forwards []model.ForwardBackup, now int64) (int
 			Columns: []clause.Column{{Name: "id"}},
 			DoUpdates: clause.AssignmentColumns([]string{
 				"user_id", "user_name", "name", "tunnel_id", "remote_addr", "strategy",
-				"in_flow", "out_flow", "updated_time", "status", "inx", "speed_id", "ip_max_conn", "ip_speed_id", "proxy_protocol", "proxy_protocol_receive", "proxy_protocol_send",
+				"in_flow", "out_flow", "updated_time", "status", "inx", "speed_id", "max_conn", "ip_max_conn", "ip_speed_id", "proxy_protocol", "proxy_protocol_receive", "proxy_protocol_send",
 			}),
 		}).Create(&item).Error
 		if err != nil {
@@ -876,7 +949,7 @@ func importForwards(tx *gorm.DB, forwards []model.ForwardBackup, now int64) (int
 				return count, err
 			}
 			for _, fp := range *f.ForwardPorts {
-				if err := tx.Create(&model.ForwardPort{ForwardID: f.ID, NodeID: fp.NodeID, Port: fp.Port}).Error; err != nil {
+				if err := tx.Create(&model.ForwardPort{ForwardID: f.ID, NodeID: fp.NodeID, Port: fp.Port, InIP: sql.NullString{String: fp.InIP, Valid: fp.InIP != ""}}).Error; err != nil {
 					return count, err
 				}
 			}
@@ -925,8 +998,6 @@ func importSpeedLimits(tx *gorm.DB, speedLimits []model.SpeedLimitBackup, now in
 			ID:          sl.ID,
 			Name:        sl.Name,
 			Speed:       int(sl.Speed),
-			TunnelID:    sql.NullInt64{Int64: 0, Valid: false},
-			TunnelName:  sql.NullString{String: "", Valid: false},
 			CreatedTime: sl.CreatedTime,
 			UpdatedTime: sql.NullInt64{Int64: now, Valid: true},
 			Status:      sl.Status,
@@ -934,7 +1005,7 @@ func importSpeedLimits(tx *gorm.DB, speedLimits []model.SpeedLimitBackup, now in
 		err := tx.Clauses(clause.OnConflict{
 			Columns: []clause.Column{{Name: "id"}},
 			DoUpdates: clause.AssignmentColumns([]string{
-				"name", "speed", "tunnel_id", "tunnel_name", "updated_time", "status",
+				"name", "speed", "updated_time", "status",
 			}),
 		}).Create(&item).Error
 		if err != nil {

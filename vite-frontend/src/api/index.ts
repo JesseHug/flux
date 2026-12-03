@@ -863,25 +863,12 @@ export const batchToggleInbounds = (ids: number[], enabled: boolean) =>
     enabled,
   });
 export interface SubPipeline {
-  lines: "" | "relay" | "direct" | "prefer_relay";
-  regions: string[];
-  protocols: string[];
-  include: string;
-  exclude: string;
-  rename: string;
-  addFlag: boolean;
-  prefix: string;
-  dedupe: boolean;
-  sort: "" | "name";
   nodeOrder?: string[];
   regionGroups: boolean;
   /** Chain proxy mode: "node" (specific node direct binding, Sub-Store compatible) or "group" (strategy group) */
   chainMode?: "node" | "group";
   /** Concrete relay node binding per landing node (landing original name -> relay original name) */
   chainNodeBindings?: Record<string, string>;
-  /** Client-side chain: names matching chainLanding dial through the relay group. */
-  chainLanding: string;
-  chainRelay: string;
   /** Routing rules, DNS and the picked service groups (Mihomo / sing-box / Surge). */
   rules: boolean;
   ruleGroups: string[];
@@ -902,8 +889,6 @@ export interface SubPipeline {
   chainSourceFilters?: Record<string, string>;
   /** A chain source's nodes that end up without a role are left out. */
   chainDropUnused: boolean;
-  /** JavaScript `function operator(nodes)` run after the other steps. */
-  script: string;
   /** Subscription template id per client kind; a kind without one gets the built-in profile. */
   templates?: Partial<Record<SubTemplateSlot, number>>;
   /** Expiry and traffic shown as placeholder nodes at the top of the list. */
@@ -1048,7 +1033,6 @@ export type SubscriptionIPAction = "alert" | "suspend" | "disable";
 export interface SubscriptionItem {
   id: number;
   name: string;
-  kind: "own" | "share";
   token: string;
   path: string;
   /** Node groups it lists, in order. */
@@ -1090,7 +1074,6 @@ export interface SubscriptionItem {
 export interface SubscriptionDraft {
   id?: number;
   name: string;
-  kind: "own" | "share";
   groupIds: number[];
   options: SubPipeline;
   expireTime: number;
@@ -1320,21 +1303,21 @@ export interface SubPreview {
 export const previewSubscription = (data: SubscriptionDraft) =>
   Network.post<SubPreview>("/subscription/preview", data);
 
-/** A node group's processing (the node half of SubPipeline). */
-export type NodeGroupOptions = Pick<
-  SubPipeline,
-  | "lines"
-  | "regions"
-  | "protocols"
-  | "include"
-  | "exclude"
-  | "rename"
-  | "addFlag"
-  | "prefix"
-  | "dedupe"
-  | "sort"
-  | "script"
->;
+/** A node group's processing steps. */
+export interface NodeGroupOptions {
+  lines: "" | "relay" | "direct" | "prefer_relay";
+  regions: string[];
+  protocols: string[];
+  include: string;
+  exclude: string;
+  rename: string;
+  addFlag: boolean;
+  prefix: string;
+  dedupe: boolean;
+  sort: "" | "name";
+  /** JavaScript `function operator(nodes)` run after the other steps. */
+  script: string;
+}
 /** A reusable node list: picked inbounds and remote sources, processed. */
 export interface NodeGroupItem {
   id: number;

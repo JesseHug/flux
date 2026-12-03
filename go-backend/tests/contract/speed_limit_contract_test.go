@@ -2,7 +2,6 @@ package contract_test
 
 import (
 	"bytes"
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -190,73 +189,6 @@ func TestSpeedLimitUpdateIgnoresTunnelBindingContract(t *testing.T) {
 	}
 
 	t.Fatal("speed limit 'test-limit-update-ignore-tunnel' not found in list")
-}
-
-func TestSpeedLimitDatabaseNullableFields(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "speed-limit-null.db")
-	r, err := repo.Open(dbPath)
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	t.Cleanup(func() { _ = r.Close() })
-
-	id, err := r.CreateSpeedLimit("db-test-limit", 100, 1, 1)
-	if err != nil {
-		t.Fatalf("CreateSpeedLimit failed: %v", err)
-	}
-	if id <= 0 {
-		t.Fatalf("expected valid id, got %d", id)
-	}
-
-	var tunnelID sql.NullInt64
-	var tunnelName sql.NullString
-	err = r.DB().Raw("SELECT tunnel_id, tunnel_name FROM speed_limit WHERE id = ?", id).Row().Scan(&tunnelID, &tunnelName)
-	if err != nil {
-		t.Fatalf("query failed: %v", err)
-	}
-	if tunnelID.Valid {
-		t.Fatalf("expected TunnelID to be NULL, got %d", tunnelID.Int64)
-	}
-	if tunnelName.Valid && tunnelName.String != "" {
-		t.Fatalf("expected TunnelName to be NULL or empty, got %s", tunnelName.String)
-	}
-}
-
-func TestSpeedLimitUpdateClearsHistoricalBinding(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "speed-limit-update-clear.db")
-	r, err := repo.Open(dbPath)
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	t.Cleanup(func() { _ = r.Close() })
-
-	tunnelID := mustCreateSpeedLimitTunnel(t, r, "speed-limit-update-clear-tunnel")
-	now := time.Now().UnixMilli()
-	if err := r.DB().Exec(`
-		INSERT INTO speed_limit(name, speed, tunnel_id, tunnel_name, created_time, updated_time, status)
-		VALUES(?, ?, ?, ?, ?, ?, ?)
-	`, "speed-limit-update-clear", 300, tunnelID, "speed-limit-update-clear-tunnel", now, now, 1).Error; err != nil {
-		t.Fatalf("insert speed limit with tunnel binding: %v", err)
-	}
-	speedLimitID := mustLastInsertID(t, r, "speed-limit-update-clear")
-
-	err = r.UpdateSpeedLimit(speedLimitID, "speed-limit-update-clear", 512, 1, time.Now().UnixMilli())
-	if err != nil {
-		t.Fatalf("UpdateSpeedLimit failed: %v", err)
-	}
-
-	var dbTunnelID sql.NullInt64
-	var dbTunnelName sql.NullString
-	err = r.DB().Raw("SELECT tunnel_id, tunnel_name FROM speed_limit WHERE id = ?", speedLimitID).Row().Scan(&dbTunnelID, &dbTunnelName)
-	if err != nil {
-		t.Fatalf("query updated speed limit failed: %v", err)
-	}
-	if dbTunnelID.Valid {
-		t.Fatalf("expected tunnel_id cleared after update, got %d", dbTunnelID.Int64)
-	}
-	if dbTunnelName.Valid && dbTunnelName.String != "" {
-		t.Fatalf("expected tunnel_name cleared after update, got %q", dbTunnelName.String)
-	}
 }
 
 func TestSpeedLimitGetSpeed(t *testing.T) {

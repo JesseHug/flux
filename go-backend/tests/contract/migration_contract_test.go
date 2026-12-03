@@ -740,7 +740,7 @@ func TestBackupConfigFilteringContract(t *testing.T) {
 		"app_name":              "contract-before",
 		"cloudflare_site_key":   "site-key-before",
 		"jwt_secret":            "jwt-before",
-		"license_key":           "license-before",
+		"gist_token":            "gist-before",
 		"cloudflare_secret_key": "cloudflare-before",
 	}
 	for name, value := range configs {
@@ -754,7 +754,7 @@ func TestBackupConfigFilteringContract(t *testing.T) {
 	}
 
 	payload := exportBackupPayload(t, router, "/api/v1/backup/export", adminToken)
-	for _, key := range []string{"jwt_secret", "license_key", "cloudflare_secret_key"} {
+	for _, key := range []string{"jwt_secret", "gist_token", "cloudflare_secret_key"} {
 		if _, ok := payload.Configs[key]; ok {
 			t.Fatalf("expected %s to be omitted from exported configs: %+v", key, payload.Configs)
 		}
@@ -765,7 +765,7 @@ func TestBackupConfigFilteringContract(t *testing.T) {
 
 	payload.Configs["app_name"] = "contract-after"
 	payload.Configs["jwt_secret"] = "jwt-after"
-	payload.Configs["license_key"] = "license-after"
+	payload.Configs["gist_token"] = "gist-after"
 	payload.Configs["cloudflare_secret_key"] = "cloudflare-after"
 	raw, err := json.Marshal(backupImportPayload{Types: []string{"configs"}, backupExportPayload: payload})
 	if err != nil {
@@ -788,7 +788,7 @@ func TestBackupConfigFilteringContract(t *testing.T) {
 
 	assertConfigValue(t, r, "app_name", "contract-after")
 	assertConfigValue(t, r, "jwt_secret", "jwt-before")
-	assertConfigValue(t, r, "license_key", "license-before")
+	assertConfigValue(t, r, "gist_token", "gist-before")
 	assertConfigValue(t, r, "cloudflare_secret_key", "cloudflare-before")
 }
 

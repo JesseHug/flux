@@ -124,7 +124,11 @@ func TestSubscriptionStateRetriesAfterKernelFailure(t *testing.T) {
 			if disable {
 				previous, want, used = 1, 0, 200
 			}
-			s := &model.Subscription{Name: "retry-user", Kind: model.SubscriptionShare, Token: "retry-token", Password: "user-password", SourceAll: 1, Enabled: 1, AppliedActive: previous, TrafficLimit: 100, UploadBytes: used}
+			g := &model.NodeGroup{Name: "all", SourceAll: 1, CreatedTime: 1, UpdatedTime: 1}
+			if err := h.repo.SaveNodeGroup(g); err != nil {
+				t.Fatal(err)
+			}
+			s := &model.Subscription{Name: "retry-user", Token: "retry-token", Password: "user-password", GroupIDs: repo.FormatGroupIDs([]int64{g.ID}), Enabled: 1, AppliedActive: previous, TrafficLimit: 100, UploadBytes: used}
 			if err := h.repo.SaveSubscription(s); err != nil {
 				t.Fatal(err)
 			}
@@ -200,7 +204,7 @@ func TestSubscriptionMutationsRetryAfterKernelFailure(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := &model.Subscription{
-			Name: "retry-sub", Kind: model.SubscriptionShare, Token: strings.Repeat("r", 32),
+			Name: "retry-sub", Token: strings.Repeat("r", 32),
 			UUID: "11111111-1111-4111-8111-111111111111", Password: "initial-password",
 			GroupIDs: repo.FormatGroupIDs([]int64{g.ID}), Enabled: 1, AppliedActive: 1,
 		}

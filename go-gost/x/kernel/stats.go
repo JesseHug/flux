@@ -175,6 +175,8 @@ func (m *Manager) drainInstanceStats(inst *instance) {
 }
 
 func (m *Manager) drainStatsAddr(fn StatsQuerier, addr string) {
+	m.statsDrainMu.Lock()
+	defer m.statsDrainMu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), statsQueryTimeout)
 	defer cancel()
 	deltas, err := fn(ctx, addr)

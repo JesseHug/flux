@@ -262,7 +262,6 @@ func autoMigrateModels(db *gorm.DB) error {
 		&model.CounterStream{},
 		&model.CounterEpoch{},
 		&model.NodeInboundRelay{},
-		&model.SubUser{},
 		&model.Subscription{},
 		&model.SubscriptionCounter{},
 		&model.SubscriptionTraffic{},

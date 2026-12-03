@@ -814,24 +814,8 @@ func (h *Handler) openSubscription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A share subscription reports its own traffic and limit; the owner's
-	// reports the selected inbounds' traffic.
-	var up, down, total int64
 	expire := sub.ExpireTime / 1000
-	if isShare(sub) {
-		up, down, total = sub.UploadBytes, sub.DownloadBytes, sub.TrafficLimit
-	} else {
-		want := map[int64]bool{}
-		for _, id := range c.inboundIDs(sub) {
-			want[id] = true
-		}
-		for _, row := range rows {
-			if want[row.ID] {
-				up += row.UploadBytes
-				down += row.DownloadBytes
-			}
-		}
-	}
+	up, down, total := sub.UploadBytes, sub.DownloadBytes, sub.TrafficLimit
 
 	pullBlocked := false
 	if r.Method == http.MethodGet {

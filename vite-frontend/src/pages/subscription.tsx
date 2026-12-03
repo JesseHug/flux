@@ -13,7 +13,7 @@ import type {
   SubscriptionIPAction,
   SubscriptionItem,
 } from "@/api";
-import type { InboundApiItem } from "@/api/types";
+import type { InboundApiItem, NodeApiItem } from "@/api/types";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
@@ -52,6 +52,7 @@ import {
   deleteSubscription,
   getInboundList,
   getNodeGroups,
+  getNodeList,
   orderNodeGroups,
   orderSubscriptions,
   getRemoteSources,
@@ -131,21 +132,9 @@ import {
 const modalBase = "!w-[calc(100%-32px)] !mx-auto sm:!w-full overflow-hidden";
 
 const EMPTY_PIPELINE: SubPipeline = {
-  lines: "",
-  regions: [],
-  protocols: [],
-  include: "",
-  exclude: "",
-  rename: "",
-  addFlag: false,
-  prefix: "",
-  dedupe: false,
-  sort: "",
   regionGroups: false,
   chainMode: "node",
   chainNodeBindings: {},
-  chainLanding: "",
-  chainRelay: "",
   rules: false,
   ruleGroups: [],
   chainLandingNames: [],
@@ -158,7 +147,6 @@ const EMPTY_PIPELINE: SubPipeline = {
   chainRelayAuto: false,
   chainSourceFilters: {},
   chainDropUnused: false,
-  script: "",
   templates: {},
   infoNodes: false,
 };
@@ -224,9 +212,6 @@ function draftFrom(
 
     return {
       name: "",
-      // New subscriptions get their own credentials, so any of them can
-      // expire, be capped or cut off; older own-credential ones keep working.
-      kind: "share",
       groupIds: [],
       // Sources marked as relays (an airport in front of the own nodes)
       // set up the chain: they relay, the own nodes and landing sources
@@ -261,7 +246,6 @@ function draftFrom(
   return {
     id: s.id,
     name: s.name,
-    kind: s.kind,
     groupIds: s.groupIds ?? [],
     options: {
       ...EMPTY_PIPELINE,
@@ -338,7 +322,6 @@ function toPayload(d: Draft): SubscriptionDraft {
 
   return {
     ...rest,
-    kind: "share",
     expireTime: fromDateInput(expire),
     trafficLimit: gb > 0 ? Math.round(gb * GB) : 0,
     resetDay: d.resetDay,
@@ -504,9 +487,9 @@ function Editor({
         toPayload(
           forChain
             ? {
-                ...currentDraft,
-                options: { ...currentDraft.options, chainDropUnused: false },
-              }
+              ...currentDraft,
+              options: { ...currentDraft.options, chainDropUnused: false },
+            }
             : currentDraft,
         ),
       );
@@ -572,9 +555,6 @@ function Editor({
         own && role === ""
           ? [...without(o.chainNoneNames), n.original]
           : without(o.chainNoneNames),
-      // Picking replaces the older name expressions.
-      chainLanding: "",
-      chainRelay: "",
     });
   };
   const setSourceRole = (id: number, role: ChainRole) => {
@@ -593,8 +573,6 @@ function Editor({
           ? [...without(o.chainRelaySources), id]
           : without(o.chainRelaySources),
       chainSourceFilters: filters,
-      chainLanding: "",
-      chainRelay: "",
     });
   };
   // Sources with nodes in the picked groups, and any already in the chain.
@@ -620,10 +598,10 @@ function Editor({
     ? chainCount("landing") > 0 && chainCount("relay") > 0
     : chainPicked
       ? (o.chainLandingNames.length > 0 ||
-          o.chainLandingSources.length > 0 ||
-          o.chainLandingOwn) &&
-        (o.chainRelayNames.length > 0 || o.chainRelaySources.length > 0)
-      : Boolean(o.chainLanding && o.chainRelay);
+        o.chainLandingSources.length > 0 ||
+        o.chainLandingOwn) &&
+      (o.chainRelayNames.length > 0 || o.chainRelaySources.length > 0)
+      : false;
 
   return (
     <>
@@ -929,11 +907,10 @@ function Editor({
                     return (
                       <button
                         key={g}
-                        className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-xs transition-colors ${
-                          active
+                        className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-xs transition-colors ${active
                             ? "border-foreground bg-foreground text-background"
                             : "border-divider bg-default-50 text-default-600 hover:bg-default-100"
-                        }`}
+                          }`}
                         type="button"
                         onClick={() => set({ group: active ? "" : g })}
                       >
@@ -1041,8 +1018,8 @@ function Editor({
                   const gq = groupSearch.trim().toLowerCase();
                   const visible = gq
                     ? unselected.filter((g) =>
-                        g.name.toLowerCase().includes(gq),
-                      )
+                      g.name.toLowerCase().includes(gq),
+                    )
                     : unselected;
 
                   return (
@@ -1165,13 +1142,12 @@ function Editor({
               )}
             </Section>
             <Section
-              hint={`给 mihomo、sing-box（1.12 及以上）、Surge、Shadowrocket、Loon、Quantumult X 加上分流规则；后三个会改为下发完整配置。Stash 和通用链接只有节点${
-                templateOn
+              hint={`给 mihomo、sing-box（1.12 及以上）、Surge、Shadowrocket、Loon、Quantumult X 加上分流规则；后三个会改为下发完整配置。Stash 和通用链接只有节点${templateOn
                   ? `。${TEMPLATE_SLOTS.filter(([k]) => picked[k])
-                      .map(([, l]) => l)
-                      .join("、")} 已用模板，这里的设置对它们不生效`
+                    .map(([, l]) => l)
+                    .join("、")} 已用模板，这里的设置对它们不生效`
                   : ""
-              }`}
+                }`}
               title={templateOn ? "内置分组与规则" : "分组与规则"}
             >
               <ToggleRow
@@ -1286,13 +1262,6 @@ function Editor({
                 </p>
               </div>
 
-              {o.chainLanding && o.chainRelay && (
-                <p className="rounded-lg bg-warning-50 px-3 py-2 text-xs text-warning-700 dark:bg-warning-500/10">
-                  现在用的是旧的关键词方式（落地：{o.chainLanding}，中转：
-                  {o.chainRelay}）。在下面勾选节点后会改用勾选的节点
-                </p>
-              )}
-
               <div className="space-y-3">
                 <p className="text-xs font-medium">按来源</p>
                 <ToggleRow
@@ -1301,11 +1270,7 @@ function Editor({
                   label="自建节点都作为落地"
                   value={o.chainLandingOwn}
                   onChange={(chainLandingOwn) => {
-                    setOpts({
-                      chainLandingOwn,
-                      chainLanding: "",
-                      chainRelay: "",
-                    });
+                    setOpts({ chainLandingOwn });
                   }}
                 />
                 {chainSources.length > 0 && (
@@ -1381,14 +1346,14 @@ function Editor({
                 />
                 {(o.chainLandingSources.length > 0 ||
                   o.chainRelaySources.length > 0) && (
-                  <ToggleRow
-                    hint="链式代理里的订阅源，没筛选上（或单独设成不用）的节点不放进订阅；不影响其他来源"
-                    id="chain-drop-unused"
-                    label="没用上的节点不放进订阅"
-                    value={o.chainDropUnused}
-                    onChange={(chainDropUnused) => setOpts({ chainDropUnused })}
-                  />
-                )}
+                    <ToggleRow
+                      hint="链式代理里的订阅源，没筛选上（或单独设成不用）的节点不放进订阅；不影响其他来源"
+                      id="chain-drop-unused"
+                      label="没用上的节点不放进订阅"
+                      value={o.chainDropUnused}
+                      onChange={(chainDropUnused) => setOpts({ chainDropUnused })}
+                    />
+                  )}
               </div>
 
               <div className="space-y-2">
@@ -1723,6 +1688,7 @@ export default function SubscriptionPage() {
     "inbounds",
     [],
   );
+  const [nodes, setNodes] = useCachedState<NodeApiItem[]>(PAGE, "nodes", []);
   const [sources, setSources] = useCachedState<RemoteSourceItem[]>(
     PAGE,
     "sources",
@@ -1772,7 +1738,7 @@ export default function SubscriptionPage() {
     setViewModeState(next);
     try {
       localStorage.setItem(VIEW_KEY, next);
-    } catch {}
+    } catch { }
   };
 
   const updateCollapsed = (
@@ -1783,7 +1749,7 @@ export default function SubscriptionPage() {
 
       try {
         localStorage.setItem(COLLAPSED_KEY, JSON.stringify(next));
-      } catch {}
+      } catch { }
 
       return next;
     });
@@ -1806,15 +1772,16 @@ export default function SubscriptionPage() {
       const res = await getSubTemplates();
 
       if (res.code === 0) setTemplates(res.data ?? []);
-    } catch {}
+    } catch { }
   }, []);
   const load = useCallback(async () => {
     try {
-      const [subRes, inRes, srcRes, groupRes] = await Promise.all([
+      const [subRes, inRes, srcRes, groupRes, nodeRes] = await Promise.all([
         getSubscriptions(),
         getInboundList(),
         getRemoteSources(),
         getNodeGroups(),
+        getNodeList(),
       ]);
 
       if (srcRes.code === 0) setSources(srcRes.data ?? []);
@@ -1829,6 +1796,7 @@ export default function SubscriptionPage() {
         toast.error(subRes.msg || "加载订阅失败");
       }
       if (inRes.code === 0) setInbounds(inRes.data ?? []);
+      if (nodeRes.code === 0) setNodes(nodeRes.data ?? []);
     } finally {
       setLoading(false);
     }
@@ -1873,7 +1841,7 @@ export default function SubscriptionPage() {
             };
           }),
         );
-      } catch {}
+      } catch { }
     },
     30_000,
     tab === "subs" && !loading && !draft && !saving && !resettingTraffic,
@@ -2418,20 +2386,20 @@ export default function SubscriptionPage() {
         primary={
           tab === "subs"
             ? {
-                key: "create",
-                label: "新建订阅",
-                onPress: () =>
-                  setDraft(
-                    groupFilter > 0
-                      ? draftForGroup(groupFilter, sources)
-                      : draftFrom(undefined, sources),
-                  ),
-              }
+              key: "create",
+              label: "新建订阅",
+              onPress: () =>
+                setDraft(
+                  groupFilter > 0
+                    ? draftForGroup(groupFilter, sources)
+                    : draftFrom(undefined, sources),
+                ),
+            }
             : {
-                key: "create-group",
-                label: "新建节点组",
-                onPress: () => setGroupDraft(groupDraftFrom()),
-              }
+              key: "create-group",
+              label: "新建节点组",
+              onPress: () => setGroupDraft(groupDraftFrom()),
+            }
         }
         search={query}
         onSearch={setQuery}
@@ -2631,25 +2599,24 @@ export default function SubscriptionPage() {
                       <SubUsageBar s={detail} track="bg-default-200" />
                     )}
                     <p
-                      className={`text-xs ${
-                        detail.overQuota
+                      className={`text-xs ${detail.overQuota
                           ? "text-danger"
                           : isIPSuspended(detail)
                             ? "text-warning"
                             : "text-default-500"
-                      }`}
+                        }`}
                     >
                       {detail.overQuota
                         ? "流量已用完，已从服务器上断开"
                         : isIPSuspended(detail)
                           ? "在线 IP 超限，临时暂停中（可在「IP 与记录」立即恢复）"
                           : [
-                              `↑ ${formatTraffic(detail.uploadBytes)} ↓ ${formatTraffic(detail.downloadBytes)}`,
-                              `${new Date(detail.trafficSince).toLocaleDateString(undefined, { month: "numeric", day: "numeric" })} 起`,
-                              detail.resetDay
-                                ? `每月 ${detail.resetDay} 号重置`
-                                : "不自动重置",
-                            ].join(" · ")}
+                            `↑ ${formatTraffic(detail.uploadBytes)} ↓ ${formatTraffic(detail.downloadBytes)}`,
+                            `${new Date(detail.trafficSince).toLocaleDateString(undefined, { month: "numeric", day: "numeric" })} 起`,
+                            detail.resetDay
+                              ? `每月 ${detail.resetDay} 号重置`
+                              : "不自动重置",
+                          ].join(" · ")}
                     </p>
                   </div>
                   <Segmented
@@ -2835,6 +2802,7 @@ export default function SubscriptionPage() {
               <NodeGroupEditor
                 draft={groupDraft}
                 inbounds={inbounds}
+                nodes={nodes}
                 regions={regions}
                 setDraft={setGroupDraft}
                 sources={sources}
@@ -2892,11 +2860,10 @@ export default function SubscriptionPage() {
                       return (
                         <button
                           key={g}
-                          className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-xs transition-colors ${
-                            active
+                          className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-xs transition-colors ${active
                               ? "border-foreground bg-foreground text-background"
                               : "border-divider bg-default-50 text-default-600 hover:bg-default-100"
-                          }`}
+                            }`}
                           type="button"
                           onClick={() => setBatchGroupInput(active ? "" : g)}
                         >
@@ -3050,15 +3017,14 @@ function ChainRoleButtons({
       ).map(([r, label]) => (
         <button
           key={r}
-          className={`rounded-lg border px-2 py-1 text-xs transition-colors ${
-            value === r
+          className={`rounded-lg border px-2 py-1 text-xs transition-colors ${value === r
               ? r === "landing"
                 ? "border-warning bg-warning-50 text-warning-700 dark:bg-warning-500/20"
                 : r === "relay"
                   ? "border-secondary bg-secondary-50 text-secondary-700 dark:bg-secondary-500/20"
                   : "border-default-400 bg-default-100 text-default-700"
               : "border-default-200 text-default-500 hover:border-default-400 dark:border-default-100"
-          }`}
+            }`}
           type="button"
           onClick={() => onChange(r)}
         >
@@ -3103,5 +3069,10 @@ function nameMatcher(expr: string): ((name: string) => boolean) | null {
     const lower = name.toLowerCase();
 
     return words.some((w) => lower.includes(w));
+  };
+}
+const lower = name.toLowerCase();
+
+return words.some((w) => lower.includes(w));
   };
 }

@@ -44,6 +44,7 @@ type Manager struct {
 	// lastNftErr is the last nftables sync failure logged (guarded by mu).
 	lastNftErr string
 
+	statsDrainMu  sync.Mutex
 	statsQuerier  StatsQuerier
 	statsEpoch    string
 	statsTotals   map[userCounterKey]int64

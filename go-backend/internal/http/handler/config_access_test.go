@@ -48,8 +48,6 @@ func TestPublicBrandConfigReturnsSavedValues(t *testing.T) {
 	seedConfigValue(t, r, "app_logo", "logo-data")
 	seedConfigValue(t, r, "app_favicon", "favicon-data")
 	seedConfigValue(t, r, "hide_footer_brand", "true")
-	// A leftover flag from the removed commercial license must not matter.
-	seedConfigValue(t, r, "is_commercial", "false")
 
 	for name, want := range map[string]string{
 		"app_name":          "My Panel",
@@ -117,29 +115,25 @@ func TestConfigGetAllowsSensitiveKeysForAdmin(t *testing.T) {
 	assertHandlerConfigValue(t, resp, "jwt_secret", "jwt-secret")
 }
 
-func TestConfigGetNeverReturnsLicenseCredentials(t *testing.T) {
+func TestConfigGetAllowsSystemSensitiveKeysOnlyForAdmin(t *testing.T) {
 	router, r := setupConfigAccessTestRouter(t)
 	adminToken := mustGenerateConfigAccessToken(t, 1, "admin_user", 0)
-	seedConfigValue(t, r, "license_key", "license-secret")
-	seedConfigValue(t, r, "machine_fingerprint", "fingerprint-secret")
+	seedConfigValue(t, r, "gist_token", "gist-secret")
 
-	for _, name := range []string{"license_key", "license_machine_id", "machine_fingerprint"} {
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/config/get", bytes.NewBufferString(`{"name":"`+name+`"}`))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", adminToken)
-		resp := httptest.NewRecorder()
-		router.ServeHTTP(resp, req)
-		assertHandlerCodeMsg(t, resp, 403, "禁止访问系统授权凭据")
-	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/config/get", bytes.NewBufferString(`{"name":"gist_token"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", adminToken)
+	resp := httptest.NewRecorder()
+	router.ServeHTTP(resp, req)
+	assertHandlerConfigValue(t, resp, "gist_token", "gist-secret")
 }
 
-func TestConfigListNeverReturnsLicenseCredentials(t *testing.T) {
+func TestConfigListHidesGistCredentialsFromAdminToo(t *testing.T) {
 	router, r := setupConfigAccessTestRouter(t)
 	adminToken := mustGenerateConfigAccessToken(t, 1, "admin_user", 0)
-	seedConfigValue(t, r, "license_key", "license-secret")
-	seedConfigValue(t, r, "license_machine_id", "machine-id")
-	seedConfigValue(t, r, "machine_fingerprint", "fingerprint-secret")
-	seedConfigValue(t, r, "is_commercial", "true")
+	seedConfigValue(t, r, "gist_token", "gist-secret")
+	seedConfigValue(t, r, "gist_password", "gist-pass")
+	seedConfigValue(t, r, "app_name", "FLUX")
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/config/list", nil)
 	req.Header.Set("Authorization", adminToken)
@@ -153,17 +147,14 @@ func TestConfigListNeverReturnsLicenseCredentials(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	if out.Code != 0 || out.Data["is_commercial"] != "true" {
+	if out.Code != 0 || out.Data["app_name"] != "FLUX" {
 		t.Fatalf("unexpected config response: %+v", out)
 	}
-	if _, ok := out.Data["license_key"]; ok {
-		t.Fatal("license_key must not be returned")
+	if _, ok := out.Data["gist_token"]; ok {
+		t.Fatal("gist_token must not be returned")
 	}
-	if _, ok := out.Data["license_machine_id"]; ok {
-		t.Fatal("license_machine_id must not be returned")
-	}
-	if _, ok := out.Data["machine_fingerprint"]; ok {
-		t.Fatal("machine_fingerprint must not be returned")
+	if _, ok := out.Data["gist_password"]; ok {
+		t.Fatal("gist_password must not be returned")
 	}
 }
 
@@ -239,11 +230,11 @@ func TestConfigUpdateSingleAllowsCloudflareSecretKeyWrite(t *testing.T) {
 	}
 }
 
-func TestConfigUpdateRejectsLicenseKeyWrite(t *testing.T) {
+func TestConfigUpdateRejectsSystemManagedKeyWrite(t *testing.T) {
 	router, r := setupConfigAccessTestRouter(t)
 	adminToken := mustGenerateConfigAccessToken(t, 1, "admin_user", 0)
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/config/update", bytes.NewBufferString(`{"license_key":"license-secret"}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/config/update", bytes.NewBufferString(`{"gist_token":"gist-secret"}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", adminToken)
 	resp := httptest.NewRecorder()
@@ -251,16 +242,16 @@ func TestConfigUpdateRejectsLicenseKeyWrite(t *testing.T) {
 	router.ServeHTTP(resp, req)
 
 	assertHandlerCodeMsg(t, resp, -1, "该配置由系统管理")
-	if cfg, err := r.GetConfigByName("license_key"); err != nil || cfg != nil {
-		t.Fatalf("license_key should not be written, got %#v err=%v", cfg, err)
+	if cfg, err := r.GetConfigByName("gist_token"); err != nil || cfg != nil {
+		t.Fatalf("gist_token should not be written, got %#v err=%v", cfg, err)
 	}
 }
 
-func TestConfigUpdateSingleRejectsLicenseKeyWrite(t *testing.T) {
+func TestConfigUpdateSingleRejectsSystemManagedKeyWrite(t *testing.T) {
 	router, r := setupConfigAccessTestRouter(t)
 	adminToken := mustGenerateConfigAccessToken(t, 1, "admin_user", 0)
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/config/update-single", bytes.NewBufferString(`{"name":"license_key","value":"license-secret"}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/config/update-single", bytes.NewBufferString(`{"name":"gist_token","value":"gist-secret"}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", adminToken)
 	resp := httptest.NewRecorder()
@@ -268,8 +259,8 @@ func TestConfigUpdateSingleRejectsLicenseKeyWrite(t *testing.T) {
 	router.ServeHTTP(resp, req)
 
 	assertHandlerCodeMsg(t, resp, -1, "该配置由系统管理")
-	if cfg, err := r.GetConfigByName("license_key"); err != nil || cfg != nil {
-		t.Fatalf("license_key should not be written, got %#v err=%v", cfg, err)
+	if cfg, err := r.GetConfigByName("gist_token"); err != nil || cfg != nil {
+		t.Fatalf("gist_token should not be written, got %#v err=%v", cfg, err)
 	}
 }
 

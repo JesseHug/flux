@@ -166,7 +166,6 @@ func TestCFPoolAndCDNSubscriptionContract(t *testing.T) {
 	groupID := saveNodeGroup(t, router, admin, `{"name":"CF-All","sourceAll":true}`)
 	subSave := kernelContractPost(t, router, admin, "/api/v1/subscription/save", mustJSON(t, map[string]interface{}{
 		"name":     "CF订阅",
-		"kind":     "share",
 		"groupIds": []int64{groupID},
 		"enabled":  true,
 	}))
