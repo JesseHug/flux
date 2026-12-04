@@ -29,15 +29,19 @@ API Token 仅开放以下两个受限 Scope，**面板刻意不提供完整管�
 | `readonly` | 节点/内核/入站/隧道/转发/订阅的只读查询、订阅预览、`POST /api/v1/kernel/rendered`（脱敏）与 `"dryRun": true` 预演 | 巡检、比对订阅与实际渲染配置 |
 | `operator` | 包含 `readonly` 全部能力，加开入站增删改/局部补丁/导入/标签/中转管理、内核同步（`control` 仅限同步/重启/启停）、订阅保存/清理孤儿引用等常规运维 | 自动化调整节点、改名、绑定出站、清理订阅 |
 
+- **可选高危权限（`extraPerms`，仅限 `operator`，默认全部关闭）**：创建令牌时仅可在网页后台按需勾选（传 `"extraPerms": ["node_create", "kernel_install"]`，对 `readonly` 令牌会直接拒绝创建）：
+  - `node_create`：放行 `POST /api/v1/node/create`（登记新服务器记录）
+  - `kernel_install`：放行 `POST /api/v1/kernel/install`（向在线节点安装指定内核）
+
 > [!CAUTION]
-> **对所有 API Token（含 `operator`）永久硬封禁（`code: 403`）的高危接口**：
+> **默认封禁与永久硬封禁（`code: 403`）的高危接口**：
 > - Token 自身管理：`/api/v1/api-token/*`（必须 Web 管理员 JWT 签发与吊销）
 > - 用户与密码/通行证：`/api/v1/user/*`
 > - 系统设置读写：`/api/v1/config/*`
 > - 数据库/配置备份与还原：`/api/v1/backup/*`
 > - 面板自升级与联邦认证：`/api/v1/system/upgrade`、`/api/v1/system/check-updates`、`/api/v1/federation/*`
 > - 公告与通知通道密钥：`/api/v1/announcement/*`、`/api/v1/notify/*`
-> - 宿主机/SSH/内核安装级操作：`/api/v1/node/create|update|delete|batch-delete|install|upgrade|batch-upgrade|rollback|tune|port-mux/save|nftables/*`、`/api/v1/kernel/install`，以及 `/api/v1/kernel/control` 中的 `action: "remove"`。
+> - 宿主机/SSH/破坏性操作：`/api/v1/node/update|delete|batch-delete|install|upgrade|batch-upgrade|rollback|tune|port-mux/save|nftables/*`，以及 `/api/v1/kernel/control` 中的 `action: "remove"`（`/api/v1/node/create` 与 `/api/v1/kernel/install` 默认同样封禁，仅当 `operator` 令牌显式勾选对应 `extraPerms` 时放行）。
 
 ---
 
@@ -57,7 +61,8 @@ API Token 仅开放以下两个受限 Scope，**面板刻意不提供完整管�
 
 ### 3.1 列出节点与内核状态
 
-- `POST /api/v1/node/list` `{}` — 获取节点基础信息（ID、名称、v4/v6 地址、在线状态等）。
+- `POST /api/v1/node/list` `{}` — 获取节点基础信息（ID、名称、v4/v6 地址、在线状态、`statsCapable`、`nftError` 等）。
+- `POST /api/v1/kernel/capabilities` `{}` — 获取面板支持的内核目录、SS 加密方式、`defaults.realityRecommendedDomains`（Reality 推荐伪装域名列表）、`defaults.fingerprint` 与 `splitCategories`（`readonly` / `operator` 均可用；注意面板没有 `/api/v1/monitor/services/realityRecommendedDomains` 路由）。
 - `POST /api/v1/kernel/list` `{}` — 获取节点上的 `singbox` / `xray` / `snell` / `mieru` 内核实例与同步哈希。
 - `POST /api/v1/kernel/logs` `{ "id": 1 }` — 查询节点内核最新运行日志与状态。
 - `POST /api/v1/node/port-mux/get` `{ "nodeId": 1 }` / `POST /api/v1/node/port-mux/list` `{}` — 只读查询节点 443 端口复用（SNI 分流）配置、自动绑定的入站以及复用状态（`readonly` / `operator` 均可用；修改保存 `/api/v1/node/port-mux/save` 需登录网页后台执行）。
@@ -147,6 +152,7 @@ API Token 仅开放以下两个受限 Scope，**面板刻意不提供完整管�
     - `kernelType: "mieru"` 与 `protocol: "mieru"`（支持 `settings.mieruTransport` TCP/UDP、`settings.portRange`、`settings.mtu`、`settings.mieruMultiplexing`、`settings.mieruHandshakeMode`、`settings.mieruTrafficPattern`）
 - `POST /api/v1/inbound/delete` `{ "id": 465 }` — 删除入站，并自动清理引用了该入站独占名称的订阅链式绑定与落点列表。
 - `POST /api/v1/inbound/tags` `{ "ids": [465], "tags": ["home", "hk"] }` — 批量设置标签（已修复持久化丢标签问题）。
+- `POST /api/v1/inbound/probe` `{ "ids": [465] }`（或 `{}` 探测全部）— 立即执行入站 TCP 可达性探测（注意参数为整数数组字段 **`ids`**，非单数 `id`）。
 - `POST /api/v1/inbound/share` `{ "id": 465 }` — 获取单条入站的导出分享链接（含双栈与中转入口）。
 
 ### 4.4 外部手工节点导入（含 VLESS + Reality）
@@ -190,9 +196,9 @@ API Token 仅开放以下两个受限 Scope，**面板刻意不提供完整管�
 
 ### 5.1 查询与保存（完整字段对称）
 
-- `POST /api/v1/subscription/list` `{}` — 返回完整订阅列表（含只读字段 `sharedIds`、`token`、`path`、`nodeCount`、`active`、`onlineIpCount`、`pullIpCount24h` 等）。
+- `POST /api/v1/subscription/list` `{}` — 返回完整订阅列表（含只读派生视图字段 `sharedIds`、`unmeteredIds`、`token`、`path`、`nodeCount`、`active`、`onlineIpCount`、`pullIpCount24h` 等）。
 - `POST /api/v1/subscription/save` — 支持将 `/api/v1/subscription/list` 返回的对象直接修改后保存：
-  - `sharedIds`、`token`、`path`、`active`、`nodeCount`、`onlineIpCount`、`pullIpCount24h`、`ipSuspendedUntil` 等只读视图字段会自动忽略，**不会再报参数错误**。
+  - `sharedIds`、`unmeteredIds`、`token`、`path`、`active`、`nodeCount`、`onlineIpCount`、`pullIpCount24h`、`ipSuspendedUntil` 等只读视图字段会自动忽略，**不会再报参数错误**（便于整行 JSON 直接修改后回传）。其中 `unmeteredIds` 是根据所选节点组的入站及其所在节点的计量能力（`nftables` / Xray `StatsService`）实时计算出的「无法计量流量」警告列表，并非可写入的配置项。
   - 未传的字段（如省略 `options`、`groupIds`、`remark`、`expireTime` 等）在编辑现有订阅时会**保留数据库原值**，不会静默清空。若需显式重置选项，传 `"options": {}`。
   - 新增限制与链式字段：`maxOnlineIps`、`ipAction`（`alert` / `suspend` / `disable`）、`ipSuspendMinutes`、`maxPullIps`，以及 `options.chainRelayAuto`。
 

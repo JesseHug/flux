@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
 
 import {
+  type APITokenExtraPerm,
   type APITokenItem,
   type APITokenScope,
   createApiToken,
@@ -11,6 +12,7 @@ import {
 } from "@/api";
 import { Field, SubHeading } from "@/pages/config/section";
 import { Button } from "@/shadcn-bridge/heroui/button";
+import { Checkbox } from "@/shadcn-bridge/heroui/checkbox";
 import { Chip } from "@/shadcn-bridge/heroui/chip";
 import { Input } from "@/shadcn-bridge/heroui/input";
 import {
@@ -53,6 +55,7 @@ export function ApiTokenCard() {
 
   const [name, setName] = useState("");
   const [scope, setScope] = useState<APITokenScope>("operator");
+  const [extraPerms, setExtraPerms] = useState<APITokenExtraPerm[]>([]);
   const [allowedIps, setAllowedIps] = useState("");
   const [expiresDays, setExpiresDays] = useState("90");
   const [creating, setCreating] = useState(false);
@@ -84,9 +87,20 @@ export function ApiTokenCard() {
   const handleOpenCreate = () => {
     setName("");
     setScope("operator");
+    setExtraPerms([]);
     setAllowedIps("");
     setExpiresDays("90");
     createModal.onOpen();
+  };
+
+  const toggleExtraPerm = (perm: APITokenExtraPerm, checked: boolean) => {
+    setExtraPerms((prev) =>
+      checked
+        ? prev.includes(perm)
+          ? prev
+          : [...prev, perm]
+        : prev.filter((p) => p !== perm),
+    );
   };
 
   const handleCreate = async () => {
@@ -115,6 +129,7 @@ export function ApiTokenCard() {
       const res = await createApiToken({
         name: name.trim(),
         scope,
+        extraPerms: scope === "operator" ? extraPerms : [],
         allowedIps: allowedIps.trim(),
         expiresDays: days,
       });
@@ -190,9 +205,11 @@ export function ApiTokenCard() {
       <p className="text-xs leading-5 text-default-500">
         使用 <code>flx_...</code> Token 通过 <code>X-API-Key</code> 或{" "}
         <code>Authorization: Bearer flx_...</code>{" "}
-        调用只读或受控运维接口。出于安全隔离，任何 API Token
-        均无用户、系统设置、
-        备份还原、联邦、升级或宿主机节点修改权限，也不能管理 API Token 本身。
+        调用只读或受控运维接口。默认封禁用户、系统设置、备份还原、联邦、升级、节点删除/改密与{" "}
+        <code>node/create</code> / <code>kernel/install</code>
+        ；如有自动化建机需求，仅 <code>operator</code>{" "}
+        令牌可在创建时显式按需勾选 <code>node_create</code> 与{" "}
+        <code>kernel_install</code>，且仍不能管理 API Token 本身。
       </p>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -232,6 +249,11 @@ export function ApiTokenCard() {
                     <Chip size="sm" variant="flat">
                       {item.scope}
                     </Chip>
+                    {item.extraPerms?.map((perm) => (
+                      <Chip key={perm} color="warning" size="sm" variant="flat">
+                        +{perm}
+                      </Chip>
+                    ))}
                     <Chip color={chip.color} size="sm" variant="flat">
                       {chip.label}
                     </Chip>
@@ -306,7 +328,7 @@ export function ApiTokenCard() {
             </Field>
 
             <Field
-              help="readonly 仅限查询与预演；operator 可管理入站、中转、订阅及触发内核同步，仍永久封禁用户/配置/备份/升级/节点级高危路由。"
+              help="readonly 仅限查询与预演；operator 可管理入站、中转、订阅及触发内核同步，默认封禁高危宿主机操作。"
               label="权限范围（Scope）"
             >
               <Select
@@ -318,6 +340,9 @@ export function ApiTokenCard() {
 
                   if (selected === "readonly" || selected === "operator") {
                     setScope(selected);
+                    if (selected === "readonly") {
+                      setExtraPerms([]);
+                    }
                   }
                 }}
               >
@@ -332,6 +357,38 @@ export function ApiTokenCard() {
                 </SelectItem>
               </Select>
             </Field>
+
+            {scope === "operator" ? (
+              <div className="space-y-2 rounded-lg border border-warning-200 bg-warning-50/40 p-3 dark:border-warning-500/30 dark:bg-warning-500/10">
+                <div className="text-xs font-medium text-warning-700 dark:text-warning-300">
+                  额外高危权限（可选，默认关闭）
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Checkbox
+                    isSelected={extraPerms.includes("node_create")}
+                    size="sm"
+                    onValueChange={(checked) =>
+                      toggleExtraPerm("node_create", checked)
+                    }
+                  >
+                    创建服务器（/api/v1/node/create）
+                  </Checkbox>
+                  <Checkbox
+                    isSelected={extraPerms.includes("kernel_install")}
+                    size="sm"
+                    onValueChange={(checked) =>
+                      toggleExtraPerm("kernel_install", checked)
+                    }
+                  >
+                    安装节点内核（/api/v1/kernel/install）
+                  </Checkbox>
+                </div>
+                <p className="text-[11px] leading-4 text-default-500">
+                  仅建议在需要全自动扩容/初始化新机器时勾选；节点删除、修改、Agent
+                  升级与系统配置等高危操作仍永久仅限网页端执行。
+                </p>
+              </div>
+            ) : null}
 
             <Field
               help="支持单个 IP 或 CIDR，多个值用逗号或空格分隔；留空不限制来源 IP。"

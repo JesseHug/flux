@@ -26,19 +26,20 @@ const (
 )
 
 type apiTokenView struct {
-	ID          int64  `json:"id"`
-	Name        string `json:"name"`
-	Prefix      string `json:"prefix"`
-	Scope       string `json:"scope"`
-	AllowedIPs  string `json:"allowedIps"`
-	UserID      int64  `json:"userId"`
-	UserName    string `json:"userName,omitempty"`
-	ExpiresAt   int64  `json:"expiresAt"`
-	LastUsedAt  int64  `json:"lastUsedAt"`
-	LastUsedIP  string `json:"lastUsedIp"`
-	Revoked     bool   `json:"revoked"`
-	Expired     bool   `json:"expired"`
-	CreatedTime int64  `json:"createdTime"`
+	ID          int64    `json:"id"`
+	Name        string   `json:"name"`
+	Prefix      string   `json:"prefix"`
+	Scope       string   `json:"scope"`
+	ExtraPerms  []string `json:"extraPerms"`
+	AllowedIPs  string   `json:"allowedIps"`
+	UserID      int64    `json:"userId"`
+	UserName    string   `json:"userName,omitempty"`
+	ExpiresAt   int64    `json:"expiresAt"`
+	LastUsedAt  int64    `json:"lastUsedAt"`
+	LastUsedIP  string   `json:"lastUsedIp"`
+	Revoked     bool     `json:"revoked"`
+	Expired     bool     `json:"expired"`
+	CreatedTime int64    `json:"createdTime"`
 }
 
 func apiTokenToView(row model.APIToken, userNames map[int64]string, now int64) apiTokenView {
@@ -47,6 +48,7 @@ func apiTokenToView(row model.APIToken, userNames map[int64]string, now int64) a
 		Name:        row.Name,
 		Prefix:      row.Prefix,
 		Scope:       row.Scope,
+		ExtraPerms:  middleware.ParseAPITokenExtraPerms(row.ExtraPerms),
 		AllowedIPs:  row.AllowedIPs,
 		UserID:      row.UserID,
 		UserName:    userNames[row.UserID],
@@ -133,7 +135,8 @@ func (h *Handler) ValidateAPIToken(rawToken string, clientIP net.IP) (*middlewar
 			Name:   userName + " (token:" + row.Name + ")",
 			RoleID: 0,
 		},
-		Scope: row.Scope,
+		Scope:      row.Scope,
+		ExtraPerms: middleware.ParseAPITokenExtraPerms(row.ExtraPerms),
 	}, nil
 }
 
@@ -208,10 +211,11 @@ func (h *Handler) apiTokenCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name        string `json:"name"`
-		Scope       string `json:"scope"`
-		AllowedIPs  string `json:"allowedIps"`
-		ExpiresDays int    `json:"expiresDays"`
+		Name        string   `json:"name"`
+		Scope       string   `json:"scope"`
+		ExtraPerms  []string `json:"extraPerms"`
+		AllowedIPs  string   `json:"allowedIps"`
+		ExpiresDays int      `json:"expiresDays"`
 	}
 	if err := decodeJSON(r.Body, &req); err != nil {
 		response.WriteJSON(w, response.ErrDefault("请求参数错误"))
@@ -228,6 +232,15 @@ func (h *Handler) apiTokenCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if scope != apiTokenScopeReadonly && scope != apiTokenScopeOperator {
 		response.WriteJSON(w, response.ErrDefault("令牌权限仅支持 readonly 或 operator"))
+		return
+	}
+	extraPerms, err := middleware.NormalizeAPITokenExtraPerms(req.ExtraPerms)
+	if err != nil {
+		response.WriteJSON(w, response.ErrDefault(err.Error()))
+		return
+	}
+	if len(extraPerms) > 0 && scope != apiTokenScopeOperator {
+		response.WriteJSON(w, response.ErrDefault("仅 operator 令牌可勾选额外高危权限"))
 		return
 	}
 	allowedIPs, err := security.NormalizeAllowedIPs(req.AllowedIPs)
@@ -255,6 +268,7 @@ func (h *Handler) apiTokenCreate(w http.ResponseWriter, r *http.Request) {
 		Prefix:      prefix,
 		TokenHash:   hashAPIToken(rawToken),
 		Scope:       scope,
+		ExtraPerms:  strings.Join(extraPerms, ","),
 		AllowedIPs:  allowedIPs,
 		UserID:      userID,
 		ExpiresAt:   expiresAt,

@@ -32,6 +32,9 @@ var sensitiveConfigKeys = map[string]struct{}{
 	// The Gist backup's credentials.
 	"gist_token":    {},
 	"gist_password": {},
+	// The WebDAV backup's credentials.
+	"webdav_password":         {},
+	"webdav_encrypt_password": {},
 }
 
 var systemManagedConfigKeys = map[string]struct{}{
@@ -46,6 +49,21 @@ var systemManagedConfigKeys = map[string]struct{}{
 	"gist_last_upload":    {},
 	"gist_last_error":     {},
 	"gist_last_hash":      {},
+	// WebDAV backup settings and state: same isolation across backup restore.
+	"webdav_url":              {},
+	"webdav_username":         {},
+	"webdav_password":         {},
+	"webdav_dir":              {},
+	"webdav_encrypt_mode":     {},
+	"webdav_age_recipients":   {},
+	"webdav_encrypt_password": {},
+	"webdav_interval_hours":   {},
+	"webdav_keep_count":       {},
+	"webdav_last_at":          {},
+	"webdav_last_upload":      {},
+	"webdav_last_error":       {},
+	"webdav_last_hash":        {},
+	"webdav_last_file":        {},
 }
 
 func PolicyForConfig(name string) ConfigAccessPolicy {

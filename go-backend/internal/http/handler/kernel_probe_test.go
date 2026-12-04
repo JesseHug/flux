@@ -2,13 +2,17 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"go-backend/internal/http/response"
 	"go-backend/internal/store/model"
 )
 
@@ -81,5 +85,18 @@ func TestProbeInboundReachPanelWithoutIPv6(t *testing.T) {
 	results, _ := h.probeInboundReach(context.Background(), []int64{built.ID})
 	if p := results[built.ID]; p.OK || p.Skipped || p.Error != "无法连接" {
 		t.Fatalf("failed self-check = %+v", p)
+	}
+}
+
+func TestInboundProbeInvalidFieldErrorMessage(t *testing.T) {
+	h, _ := setupLatencyHandler(t, testLatencyPool)
+	rec := httptest.NewRecorder()
+	h.inboundProbe(rec, httptest.NewRequest(http.MethodPost, "/api/v1/inbound/probe", strings.NewReader(`{"id": 515}`)))
+	var out response.R
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Code == 0 || !strings.Contains(out.Msg, `unknown field "id"`) || !strings.Contains(out.Msg, "ids") {
+		t.Fatalf("expected explicit unknown field error mentioning ids, got: %+v", out)
 	}
 }

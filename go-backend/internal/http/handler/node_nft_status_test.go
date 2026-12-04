@@ -1,8 +1,13 @@
 package handler
 
 import (
+	"fmt"
+	"strings"
 	"testing"
+	"time"
 
+	"go-backend/internal/kernel"
+	"go-backend/internal/store/model"
 	"go-backend/internal/store/repo"
 )
 
@@ -94,5 +99,59 @@ func TestNftCannotMark(t *testing.T) {
 		if got := nftCannotMark(msg); got != want {
 			t.Errorf("nftCannotMark(%q) = %v, want %v", msg, got, want)
 		}
+	}
+}
+
+func TestBuildKernelApplyOmitsUserMarksWhenNftMissing(t *testing.T) {
+	r, err := repo.Open(t.TempDir() + "/no-nft-marks.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	h := New(r, "unit-test-secret")
+
+	nodeID := seedRelayTargetNode(t, r, "unpriv-no-nft", "198.51.100.88")
+	if _, err := r.SetNodeNftError(nodeID, "未安装 nftables，无法统计流量"); err != nil {
+		t.Fatal(err)
+	}
+	k := seedChainKernel(t, r, nodeID, kernel.TypeSingbox)
+	in := seedChainInbound(t, r, k, "vless-in", kernel.Inbound{
+		Protocol: kernel.ProtocolVLESS,
+		Port:     443,
+		Security: kernel.Security{Type: kernel.SecurityReality},
+	}, 0)
+
+	now := time.Now().UnixMilli()
+	grp := model.NodeGroup{
+		Name:        "g1",
+		InboundIDs:  fmt.Sprintf("[%d]", in.ID),
+		CreatedTime: now,
+		UpdatedTime: now,
+	}
+	if err := r.SaveNodeGroup(&grp); err != nil {
+		t.Fatal(err)
+	}
+	sub := model.Subscription{
+		Name:        "sub1",
+		Token:       "tok-no-nft-1",
+		Enabled:     1,
+		GroupIDs:    fmt.Sprintf("[%d]", grp.ID),
+		CreatedTime: now,
+		UpdatedTime: now,
+	}
+	if err := r.SaveSubscription(&sub); err != nil {
+		t.Fatal(err)
+	}
+
+	payload, _, err := h.buildKernelApplyPayload(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if marks, ok := payload["userMarks"]; ok && len(marks.([]int64)) > 0 {
+		t.Fatalf("expected userMarks to be omitted when node has NftError, got %+v", marks)
+	}
+	files := payload["files"].([]kernel.File)
+	if len(files) == 0 || strings.Contains(files[0].Content, `"routing_mark"`) {
+		t.Fatalf("expected sing-box config without routing_mark, got:\n%s", files[0].Content)
 	}
 }

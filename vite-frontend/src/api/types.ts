@@ -456,6 +456,8 @@ export interface UpdatePasswordPayload {
 
 export interface BackupImportPayload {
   types: string[];
+  encryptedData?: string;
+  decryptSecret?: string;
   [key: string]: unknown;
 }
 

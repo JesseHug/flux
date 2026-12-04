@@ -270,3 +270,48 @@ func TestInboundChainThroughSnell(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestNodeUpdateRefreshesRelayWhitelistOnIPChange(t *testing.T) {
+	agent := newCleanupAgent(t)
+	h := agent.h
+	r := h.repo
+
+	landingK := seedChainKernel(t, r, 1, kernel.TypeSingbox)
+	target := seedChainInbound(t, r, landingK, "ciallo-ss", kernel.Inbound{
+		Protocol: kernel.ProtocolShadowsocks,
+		Port:     28443,
+	}, 0)
+	target.RelayWhitelist = 1
+	if err := r.SaveNodeInbound(target); err != nil {
+		t.Fatal(err)
+	}
+
+	dialerNode := seedRelayTargetNode(t, r, "aliyun", "47.242.200.226")
+	dialerK := seedChainKernel(t, r, dialerNode, kernel.TypeSingbox)
+	seedChainInbound(t, r, dialerK, "entry-vless", kernel.Inbound{
+		Protocol: kernel.ProtocolVLESS,
+		Port:     18443,
+		Security: kernel.Security{Type: kernel.SecurityReality},
+	}, target.ID)
+
+	beforeCmds := len(agent.commandsOfType("KernelApply"))
+	rec := httptest.NewRecorder()
+	body := `{"id":` + jsonID(dialerNode) + `,"name":"aliyun","serverIp":"47.83.29.83"}`
+	h.nodeUpdate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/node/update", strings.NewReader(body)))
+	var out response.R
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Code != 0 {
+		t.Fatalf("nodeUpdate failed: %+v", out)
+	}
+
+	cmds := agent.commandsOfType("KernelApply")
+	if len(cmds) != beforeCmds+1 {
+		t.Fatalf("expected landing node whitelist KernelApply after dialer IP change, got %d new commands", len(cmds)-beforeCmds)
+	}
+	raw := string(cmds[len(cmds)-1].Data)
+	if !strings.Contains(raw, `"47.83.29.83/32"`) || strings.Contains(raw, `"47.242.200.226/32"`) {
+		t.Fatalf("expected allowlist updated to new dialer IP only, got:\n%s", raw)
+	}
+}

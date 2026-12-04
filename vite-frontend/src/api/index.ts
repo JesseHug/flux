@@ -542,6 +542,63 @@ export const restoreGistBackup = (data: {
   password: string;
 }) => Network.post("/backup/gist/restore", data, { timeout: 120000 });
 
+export type BackupEncryptMode = "none" | "age_pubkey" | "age_passphrase";
+
+export const generateBackupAgeKeypair = () =>
+  Network.post<{ publicKey: string; secretKey: string }>(
+    "/backup/age/keygen",
+    {},
+  );
+
+export interface WebDAVBackupStatus {
+  configured: boolean;
+  url: string;
+  username: string;
+  passwordSet: boolean;
+  dir: string;
+  encryptMode: BackupEncryptMode;
+  ageRecipients: string;
+  encryptPasswordSet: boolean;
+  encrypted: boolean;
+  /** 0 = automatic upload off. */
+  intervalHours: number;
+  keepCount: number;
+  lastAt: number;
+  lastUpload: number;
+  lastFile: string;
+  lastError: string;
+}
+export interface WebDAVBackupFile {
+  name: string;
+  modifiedAt: number;
+  size: number;
+}
+export const getWebDAVBackupStatus = () =>
+  Network.post<WebDAVBackupStatus>("/backup/webdav/status");
+export const saveWebDAVBackup = (data: {
+  url?: string;
+  clearConfig?: boolean;
+  username?: string;
+  password?: string;
+  clearPassword?: boolean;
+  dir?: string;
+  encryptMode?: BackupEncryptMode;
+  ageRecipients?: string;
+  encryptPassword?: string;
+  clearEncryptPassword?: boolean;
+  intervalHours: number;
+  keepCount: number;
+}) => Network.post<WebDAVBackupStatus>("/backup/webdav/save", data);
+export const uploadWebDAVBackup = () =>
+  Network.post<{
+    result: { uploaded: boolean; message: string };
+    status: WebDAVBackupStatus;
+  }>("/backup/webdav/upload", {}, { timeout: 120000 });
+export const getWebDAVBackupFiles = () =>
+  Network.post<WebDAVBackupFile[]>("/backup/webdav/files");
+export const restoreWebDAVBackup = (data: { file: string; password: string }) =>
+  Network.post("/backup/webdav/restore", data, { timeout: 120000 });
+
 // 验证码相关接口
 export const checkCaptcha = () => Network.post("/captcha/check");
 export const generateCaptcha = () => Network.post(`/captcha/generate`);
@@ -658,29 +715,74 @@ export interface BackupTypes {
   inbounds?: boolean;
 }
 
-export const exportBackup = async (types: string[] = []) => {
+export const exportBackup = async (
+  types: string[] = [],
+  options?: {
+    encryptMode?: BackupEncryptMode;
+    ageRecipients?: string;
+    encryptPassword?: string;
+  },
+) => {
   const token = window.localStorage.getItem("token");
   const baseURL = axios.defaults.baseURL || "/api/v1/";
+  const encryptMode = options?.encryptMode ?? "none";
 
-  const response = await axios.post(
-    `${baseURL}/backup/export`,
-    { types },
-    {
-      headers: {
-        Authorization: token,
-        "Content-Type": "application/json",
+  let responseData: Blob;
+  let contentType = "";
+
+  try {
+    const response = await axios.post(
+      `${baseURL}/backup/export`,
+      {
+        types,
+        ...(encryptMode !== "none"
+          ? {
+              encryptMode,
+              ageRecipients: options?.ageRecipients,
+              encryptPassword: options?.encryptPassword,
+            }
+          : {}),
       },
-      responseType: "blob",
-    },
-  );
+      {
+        headers: {
+          Authorization: token,
+          "Content-Type": "application/json",
+        },
+        responseType: "blob",
+      },
+    );
 
-  const url = window.URL.createObjectURL(new Blob([response.data]));
+    responseData = response.data;
+    contentType = String(response.headers?.["content-type"] || "");
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.data instanceof Blob) {
+      try {
+        const parsed = JSON.parse(await error.response.data.text());
+
+        if (parsed?.msg) throw new Error(parsed.msg);
+      } catch (e) {
+        if (e instanceof Error && e.message && !e.message.includes("JSON")) {
+          throw e;
+        }
+      }
+    }
+    throw error;
+  }
+
+  if (encryptMode !== "none" && contentType.includes("application/json")) {
+    const parsed = JSON.parse(await responseData.text());
+
+    throw new Error(parsed?.msg || "导出失败");
+  }
+
+  const url = window.URL.createObjectURL(new Blob([responseData]));
   const link = document.createElement("a");
 
   link.href = url;
   const timestamp = new Date().toISOString().slice(0, 19).replace(/[:-]/g, "");
+  const ext = encryptMode !== "none" ? ".json.age" : ".json";
 
-  link.setAttribute("download", `backup_${timestamp}.json`);
+  link.setAttribute("download", `backup_${timestamp}${ext}`);
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
@@ -1473,11 +1575,14 @@ export const deleteInboundRelay = (id: number, force = false) =>
 
 export type APITokenScope = "readonly" | "operator";
 
+export type APITokenExtraPerm = "node_create" | "kernel_install";
+
 export interface APITokenItem {
   id: number;
   name: string;
   prefix: string;
   scope: APITokenScope;
+  extraPerms?: APITokenExtraPerm[];
   allowedIps?: string;
   userId: number;
   userName?: string;
@@ -1500,6 +1605,7 @@ export const listApiTokens = () =>
 export const createApiToken = (data: {
   name: string;
   scope: APITokenScope;
+  extraPerms?: APITokenExtraPerm[];
   allowedIps?: string;
   expiresDays?: number;
 }) => Network.post<CreateAPITokenResult>("/api-token/create", data);

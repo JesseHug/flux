@@ -165,7 +165,7 @@ func effectiveSharePort(row *model.NodeInbound) int {
 	return row.Port
 }
 
-func (h *Handler) pickFreeMuxPort(nodeID, excludeInboundID int64, extraForbidden ...int) (int, error) {
+func (h *Handler) nodeReservedLocalPorts(nodeID, excludeInboundID int64, extraForbidden ...int) map[int]bool {
 	used := make(map[int]bool)
 	for _, p := range extraForbidden {
 		if p > 0 {
@@ -190,9 +190,17 @@ func (h *Handler) pickFreeMuxPort(nodeID, excludeInboundID int64, extraForbidden
 				if in.Settings.BackendPort > 0 {
 					used[in.Settings.BackendPort] = true
 				}
+				if in.Security.Type == kernel.SecurityReality && in.Security.RealityNoSteal && in.Security.RealityFallbackPort > 0 {
+					used[in.Security.RealityFallbackPort] = true
+				}
 			}
 		}
 	}
+	return used
+}
+
+func (h *Handler) pickFreeMuxPort(nodeID, excludeInboundID int64, extraForbidden ...int) (int, error) {
+	used := h.nodeReservedLocalPorts(nodeID, excludeInboundID, extraForbidden...)
 
 	span := muxLoopbackMaxPort - muxLoopbackMinPort + 1
 	for i := 0; i < 128; i++ {

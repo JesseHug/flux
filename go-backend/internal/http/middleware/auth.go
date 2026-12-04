@@ -22,6 +22,9 @@ const (
 	APITokenScopeReadonly = "readonly"
 	APITokenScopeOperator = "operator"
 
+	APITokenPermNodeCreate    = "node_create"
+	APITokenPermKernelInstall = "kernel_install"
+
 	apiTokenPrefix = "flx_"
 )
 
@@ -31,8 +34,61 @@ var (
 )
 
 type APITokenIdentity struct {
-	Claims auth.Claims
-	Scope  string
+	Claims     auth.Claims
+	Scope      string
+	ExtraPerms []string
+}
+
+var apiTokenExtraPermOrder = []string{
+	APITokenPermNodeCreate,
+	APITokenPermKernelInstall,
+}
+
+// NormalizeAPITokenExtraPerms validates, deduplicates, and canonically orders optional high-risk permissions.
+func NormalizeAPITokenExtraPerms(perms []string) ([]string, error) {
+	seen := make(map[string]bool, len(perms))
+	for _, raw := range perms {
+		p := strings.ToLower(strings.TrimSpace(raw))
+		if p == "" {
+			continue
+		}
+		if p != APITokenPermNodeCreate && p != APITokenPermKernelInstall {
+			return nil, errors.New("不支持的额外令牌权限: " + p)
+		}
+		seen[p] = true
+	}
+	out := make([]string, 0, len(seen))
+	for _, p := range apiTokenExtraPermOrder {
+		if seen[p] {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// ParseAPITokenExtraPerms parses stored comma-separated extra permissions into a canonical slice.
+func ParseAPITokenExtraPerms(raw string) []string {
+	parts := strings.Split(raw, ",")
+	out, _ := NormalizeAPITokenExtraPerms(func() []string {
+		filtered := make([]string, 0, len(parts))
+		for _, p := range parts {
+			p = strings.ToLower(strings.TrimSpace(p))
+			if p == APITokenPermNodeCreate || p == APITokenPermKernelInstall {
+				filtered = append(filtered, p)
+			}
+		}
+		return filtered
+	}())
+	return out
+}
+
+func hasAPITokenPerm(perms []string, want string) bool {
+	for _, p := range perms {
+		if p == want {
+			return true
+		}
+	}
+	return false
 }
 
 type AuthOptions struct {
@@ -100,7 +156,7 @@ func JWT(opts AuthOptions) func(http.Handler) http.Handler {
 					response.WriteJSON(w, response.Err(401, ErrAPITokenInvalid.Error()))
 					return
 				}
-				if msg := checkAPITokenRoutePolicy(r.URL.Path, identity.Scope); msg != "" {
+				if msg := checkAPITokenRoutePolicy(r.URL.Path, identity.Scope, identity.ExtraPerms); msg != "" {
 					response.WriteJSON(w, response.Err(403, msg))
 					return
 				}
@@ -255,7 +311,19 @@ func isHardBlockedAPITokenPath(path string) bool {
 	return false
 }
 
-func checkAPITokenRoutePolicy(path, scope string) string {
+func checkAPITokenRoutePolicy(path, scope string, extraPerms []string) string {
+	switch path {
+	case "/api/v1/node/create":
+		if scope == APITokenScopeOperator && hasAPITokenPerm(extraPerms, APITokenPermNodeCreate) {
+			return ""
+		}
+		return "该高危操作禁止使用 API 令牌，请登录网页后台执行（或在创建 operator 令牌时显式勾选 node_create 权限）"
+	case "/api/v1/kernel/install":
+		if scope == APITokenScopeOperator && hasAPITokenPerm(extraPerms, APITokenPermKernelInstall) {
+			return ""
+		}
+		return "该高危操作禁止使用 API 令牌，请登录网页后台执行（或在创建 operator 令牌时显式勾选 kernel_install 权限）"
+	}
 	if isHardBlockedAPITokenPath(path) {
 		return "该高危操作禁止使用 API 令牌，请登录网页后台执行"
 	}

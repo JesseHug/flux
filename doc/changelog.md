@@ -4,6 +4,23 @@
 
 完整的提交记录见 [GitHub Releases](https://github.com/JesseHug/flux/releases)。
 
+## 3.6.10
+
+2026-12-04
+
+- **WebDAV 定时备份与后量子 `age` 加解密（ML-KEM-768 + X25519）**：
+  - **系统设置 → 备份与恢复** 新增 **同步到 WebDAV**，支持配置坚果云 / Alist / Nextcloud 等标准 WebDAV 服务，自动建目录（`MKCOL`）、按每 6/12 小时 / 每天 / 每周定时上传完整导入/恢复 JSON 快照、内容未变化时自动跳过、按保留份数（`1–90`，默认 7 份）自动清理最旧备份，并支持一键拉取历史文件恢复与失败通知告警（`backup_failed`）
+  - 引入 `filippo.io/age v1.4.0`，WebDAV 同步与本地 **选择并导出 / 选择并导入** 均支持标准 `.json.age` 加解密：一键生成默认采用 **ML-KEM-768 + X25519 后量子混合密钥**（`age1pq1...` / `AGE-SECRET-KEY-PQ-1...`，面板仅保存公钥不存私钥，离线可用 `age v1.3+` 解密），同时兼容经典 X25519 公钥（`age1...`，禁止与后量子公钥混用）、标准 `age` 口令及旧版对称密码备份
+- **入站、白名单与无特权容器关键修复**：
+  - **修复无 `CAP_NET_ADMIN` 且未装 `nftables` 容器断连**：节点存在任意 `nftError`（含 `未安装 nftables`）时不再为出站注入 `routing_mark`，避免无特权 Podman / LXC 容器上 `sing-box` 因 `setsockopt(SO_MARK)` 返回 `EPERM` 导致全线断连
+  - **节点更换 IP 自动联动刷新 `relayWhitelist`**：更新节点 IP / `extraIPs` 后，后台自动重新下发引用该节点的白名单入站与端口复用 `allow` 规则，不再需要手动重新保存入站
+  - **修复同节点 `realityFallbackPort` 冲突**：将 `RealityFallbackPort` 纳入同节点端口冲突检测与复用内部端口互斥集合；新建/克隆入站遇到回落端口冲突时自动分配空闲端口，更新时显式冲突给出清晰报错
+  - **允许平滑停用已失效 IPv6 入站**：节点移除 IPv6 地址后，`/inbound/update` 与 `/inbound/patch` 将旧 IPv6 入站设为 `enabled: false` 时跳过地址可用性校验
+- **API 令牌可选高危权限与文档完善**：
+  - 创建 `operator` API 令牌时支持按需勾选默认关闭的额外权限 `node_create`（`/api/v1/node/create`）与 `kernel_install`（`/api/v1/kernel/install`）；`readonly` 令牌及其他宿主机高危接口仍永久封禁
+  - 优化 `/api/v1/inbound/probe` 参数报错提示（明确指出未知字段名与期望数组字段 `ids`），同步补齐 [AI Agent API 指南](./guide/api-for-agent.md) 与 [备份与恢复](./guide/backup.md) 文档
+- **升级**：只需升级面板（节点 Agent 无需升级）
+
 ## 3.6.9
 
 2026-12-04

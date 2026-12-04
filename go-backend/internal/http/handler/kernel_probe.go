@@ -2,8 +2,10 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -388,8 +390,13 @@ func (h *Handler) inboundProbe(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		IDs []int64 `json:"ids"`
 	}
-	if err := decodeJSON(r.Body, &req); err != nil {
-		response.WriteJSON(w, response.ErrDefault("请求参数错误"))
+	if err := decodeJSON(r.Body, &req); err != nil && !errors.Is(err, io.EOF) {
+		var te *json.UnmarshalTypeError
+		if errors.As(err, &te) && strings.TrimSpace(te.Field) != "" {
+			response.WriteJSON(w, response.ErrDefault(fmt.Sprintf(`请求参数错误：字段 %q 类型不匹配（期望 %s，例如 {"ids": [1, 2]} 或 {}）`, te.Field, te.Type)))
+			return
+		}
+		response.WriteJSON(w, response.ErrDefault(fmt.Sprintf(`请求参数错误：%v（期望字段 ids 为整数数组，例如 {"ids": [1]}，或传 {} 探测全部）`, err)))
 		return
 	}
 	results, err := h.probeInboundReach(r.Context(), req.IDs)

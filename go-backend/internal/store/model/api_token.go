@@ -6,6 +6,7 @@ type APIToken struct {
 	Prefix      string `gorm:"type:varchar(24);not null"`
 	TokenHash   string `gorm:"column:token_hash;type:varchar(64);not null;uniqueIndex"`
 	Scope       string `gorm:"type:varchar(20);not null;default:'operator'"`
+	ExtraPerms  string `gorm:"column:extra_perms;type:text;not null;default:''"`
 	AllowedIPs  string `gorm:"column:allowed_ips;type:text;not null;default:''"`
 	UserID      int64  `gorm:"column:user_id;not null;index"`
 	ExpiresAt   int64  `gorm:"column:expires_at;not null;default:0"`

@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"net"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -194,6 +195,80 @@ func (h *Handler) refreshInboundWhitelist(inboundID int64) {
 	if row.MuxPort > 0 {
 		if err := h.syncNodePortMuxIfEnabled(row.NodeID); err != nil {
 			log.Printf("port mux whitelist refresh failed inbound_id=%d err=%v", inboundID, err)
+		}
+	}
+}
+
+func canonicalNodeAddresses(node *model.Node) []string {
+	if node == nil {
+		return nil
+	}
+	raw := nodeAddresses(node)
+	seen := make(map[string]bool, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, addr := range raw {
+		trimmed := strings.TrimSpace(addr)
+		if trimmed == "" || seen[trimmed] {
+			continue
+		}
+		seen[trimmed] = true
+		out = append(out, trimmed)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// refreshWhitelistsForDialerNode re-applies kernels (and port muxes) for every
+// whitelisted inbound reachable from dialerNodeID when that node's IPs change.
+func (h *Handler) refreshWhitelistsForDialerNode(dialerNodeID int64) {
+	if h == nil || h.repo == nil || dialerNodeID <= 0 {
+		return
+	}
+	rows, err := h.repo.ListNodeInbounds()
+	if err != nil {
+		log.Printf("whitelist refresh scan failed dialer_node=%d err=%v", dialerNodeID, err)
+		return
+	}
+	kernelIDs := make(map[int64]bool)
+	muxNodeIDs := make(map[int64]bool)
+	for _, row := range rows {
+		if isExternalInbound(&row) || row.RelayWhitelist != 1 {
+			continue
+		}
+		matched := slices.Contains(h.chainDialerNodeIDs(row.ID), dialerNodeID)
+		if !matched {
+			relays, err := h.repo.ListInboundRelays(row.ID)
+			if err == nil {
+				for _, rel := range relays {
+					if !rel.ForwardExists {
+						continue
+					}
+					dialers, err := h.relayDialerNodeIDs(rel.TunnelID, rel.TunnelType)
+					if err == nil && slices.Contains(dialers, dialerNodeID) {
+						matched = true
+						break
+					}
+				}
+			}
+		}
+		if !matched {
+			continue
+		}
+		if row.KernelID > 0 {
+			kernelIDs[row.KernelID] = true
+		}
+		if row.MuxPort > 0 {
+			muxNodeIDs[row.NodeID] = true
+		}
+	}
+	for kernelID := range kernelIDs {
+		if err := h.applyKernel(kernelID, false); err != nil {
+			log.Printf("whitelist refresh on node ip change failed kernel_id=%d dialer_node=%d err=%v", kernelID, dialerNodeID, err)
+		}
+	}
+	for muxNodeID := range muxNodeIDs {
+		if err := h.syncNodePortMuxIfEnabled(muxNodeID); err != nil {
+			log.Printf("port mux whitelist refresh on node ip change failed node_id=%d dialer_node=%d err=%v", muxNodeID, dialerNodeID, err)
 		}
 	}
 }

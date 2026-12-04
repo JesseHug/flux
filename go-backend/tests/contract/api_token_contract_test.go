@@ -145,12 +145,58 @@ func TestAPITokenLifecycleAndSecurityContract(t *testing.T) {
 			"/api/v1/api-token/list",
 			"/api/v1/config/list",
 			"/api/v1/user/list",
+			"/api/v1/node/create",
+			"/api/v1/kernel/install",
 			"/api/v1/node/delete",
 		} {
 			res := apiTokenPost(t, router, "X-API-Key", opToken, blocked, `{}`, "")
 			if res.Code != 403 {
 				t.Fatalf("operator %s expected 403, got %+v", blocked, res)
 			}
+		}
+	})
+
+	t.Run("optional extra permissions node_create and kernel_install", func(t *testing.T) {
+		badScope := kernelContractPost(t, router, admin, "/api/v1/api-token/create",
+			`{"name":"bad-ro-extra","scope":"readonly","extraPerms":["node_create"]}`)
+		if badScope.Code == 0 {
+			t.Fatalf("readonly with extraPerms must be rejected: %+v", badScope)
+		}
+		badPerm := kernelContractPost(t, router, admin, "/api/v1/api-token/create",
+			`{"name":"bad-perm","scope":"operator","extraPerms":["node_delete"]}`)
+		if badPerm.Code == 0 {
+			t.Fatalf("unknown extraPerm must be rejected: %+v", badPerm)
+		}
+
+		infraRes := kernelContractPost(t, router, admin, "/api/v1/api-token/create",
+			`{"name":"infra-op","scope":"operator","extraPerms":["kernel_install","node_create"]}`)
+		if infraRes.Code != 0 {
+			t.Fatalf("create operator with extraPerms failed: %+v", infraRes)
+		}
+		infraData := infraRes.Data.(map[string]interface{})
+		infraToken := infraData["token"].(string)
+
+		createNode := apiTokenPost(t, router, "X-API-Key", infraToken, "/api/v1/node/create",
+			`{"name":"api-created-node","serverIp":"203.0.113.99"}`, "")
+		if createNode.Code != 0 {
+			t.Fatalf("node/create with node_create extraPerm expected 0, got %+v", createNode)
+		}
+
+		// Kernel install passes route auth (node is offline so handler returns business error != 403).
+		installRes := apiTokenPost(t, router, "X-API-Key", infraToken, "/api/v1/kernel/install",
+			`{"nodeId":`+jsonInt64(nodeID)+`,"kernelType":"singbox","version":"1.14.0"}`, "")
+		if installRes.Code == 403 {
+			t.Fatalf("kernel/install with kernel_install extraPerm must not return 403, got %+v", installRes)
+		}
+
+		// Other destructive host endpoints remain blocked.
+		if delRes := apiTokenPost(t, router, "X-API-Key", infraToken, "/api/v1/node/delete", `{"id":`+jsonInt64(nodeID)+`}`, ""); delRes.Code != 403 {
+			t.Fatalf("node/delete must stay 403, got %+v", delRes)
+		}
+
+		listed := kernelContractPost(t, router, admin, "/api/v1/api-token/list", `{}`)
+		if listed.Code != 0 || !strings.Contains(mustJSON(t, listed.Data), `"extraPerms":["node_create","kernel_install"]`) {
+			t.Fatalf("api-token/list must expose canonical extraPerms, got %+v", listed.Data)
 		}
 	})
 

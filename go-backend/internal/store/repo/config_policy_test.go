@@ -39,7 +39,10 @@ func TestConfigPolicyHelpers(t *testing.T) {
 		}
 	}
 
-	sensitiveKeys := []string{"jwt_secret", "gist_token", "gist_password", "github_oauth_secret", "cloudflare_secret_key", "node_sub_token"}
+	sensitiveKeys := []string{
+		"jwt_secret", "gist_token", "gist_password", "webdav_password", "webdav_encrypt_password",
+		"github_oauth_secret", "cloudflare_secret_key", "node_sub_token",
+	}
 	for _, key := range sensitiveKeys {
 		if !IsSensitiveConfigKey(key) {
 			t.Fatalf("expected %q to be sensitive", key)
@@ -73,11 +76,15 @@ func TestConfigPolicyHelpers(t *testing.T) {
 
 func TestFilterBackupConfigsOmitsSensitiveAndSystemState(t *testing.T) {
 	filtered := FilterBackupConfigs(map[string]string{
-		"app_name":       "Brand",
-		"gist_token":     "secret-gist",
-		"gist_password":  "secret-pass",
-		"gist_id":        "gist-id",
-		"node_sub_token": "sub-token",
+		"app_name":                "Brand",
+		"gist_token":              "secret-gist",
+		"gist_password":           "secret-pass",
+		"gist_id":                 "gist-id",
+		"webdav_url":              "https://dav.example.com/dav",
+		"webdav_password":         "dav-pass",
+		"webdav_encrypt_password": "dav-enc-pass",
+		"webdav_last_hash":        "abc",
+		"node_sub_token":          "sub-token",
 	})
 	if len(filtered) != 1 || filtered["app_name"] != "Brand" {
 		t.Fatalf("unexpected backup configs: %+v", filtered)
@@ -85,7 +92,14 @@ func TestFilterBackupConfigsOmitsSensitiveAndSystemState(t *testing.T) {
 }
 
 func TestSystemManagedConfigKeys(t *testing.T) {
-	for _, key := range []string{"node_sub_token", "gist_token", "gist_password", "gist_id", "gist_last_hash"} {
+	for _, key := range []string{
+		"node_sub_token",
+		"gist_token", "gist_password", "gist_id", "gist_last_hash",
+		"webdav_url", "webdav_username", "webdav_password", "webdav_dir",
+		"webdav_encrypt_mode", "webdav_age_recipients",
+		"webdav_encrypt_password", "webdav_interval_hours", "webdav_keep_count",
+		"webdav_last_at", "webdav_last_upload", "webdav_last_error", "webdav_last_hash", "webdav_last_file",
+	} {
 		if !IsSystemManagedConfigKey(key) {
 			t.Fatalf("expected %s to be system managed", key)
 		}

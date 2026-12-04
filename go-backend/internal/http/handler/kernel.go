@@ -1036,9 +1036,15 @@ func (h *Handler) saveManagedInbound(w http.ResponseWriter, row model.NodeInboun
 		response.WriteJSON(w, response.ErrDefault("服务器不存在"))
 		return
 	}
-	if err := validateShareAddress(mode, shareHostInput, node); err != nil {
-		response.WriteJSON(w, response.ErrDefault(err.Error()))
-		return
+	targetEnabled := row.Enabled == 1
+	if req.Enabled != nil {
+		targetEnabled = *req.Enabled
+	}
+	if targetEnabled || (req.ShareAddressMode != nil && mode != oldMode) || (mode == "custom" && req.ShareHost != nil) {
+		if err := validateShareAddress(mode, shareHostInput, node); err != nil {
+			response.WriteJSON(w, response.ErrDefault(err.Error()))
+			return
+		}
 	}
 	sharePort := row.SharePort
 	if req.SharePort != nil {
@@ -1108,8 +1114,10 @@ func (h *Handler) saveManagedInbound(w http.ResponseWriter, row model.NodeInboun
 		transport = *req.Transport
 	}
 	sec := old.Security
+	requestedFallbackPort := 0
 	if req.Security != nil {
 		sec = req.Security.Security
+		requestedFallbackPort = req.Security.RealityFallbackPort
 		if update {
 			// Keep secrets the client did not resend (the list hides PEM).
 			if sec.Type == old.Security.Type && sec.CertMode == old.Security.CertMode &&
@@ -1183,6 +1191,18 @@ func (h *Handler) saveManagedInbound(w http.ResponseWriter, row model.NodeInboun
 	if err := kernel.Normalize(k.KernelType, &in); err != nil {
 		response.WriteJSON(w, response.ErrDefault(err.Error()))
 		return
+	}
+	if in.Security.Type == kernel.SecurityReality && in.Security.RealityNoSteal {
+		autoFallback := (!update && (requestedFallbackPort <= 0 || h.realityFallbackPortBusy(row.NodeID, row.ID, in.Security.RealityFallbackPort, in.Port, in.Settings.BackendPort))) ||
+			(update && requestedFallbackPort <= 0 && old.Security.RealityFallbackPort == 0 && h.realityFallbackPortBusy(row.NodeID, row.ID, in.Security.RealityFallbackPort, in.Port, in.Settings.BackendPort))
+		if autoFallback && h.realityFallbackPortBusy(row.NodeID, row.ID, in.Security.RealityFallbackPort, in.Port, in.Settings.BackendPort) {
+			fp, err := h.pickFreeRealityFallbackPort(row.NodeID, row.ID, in.Port, in.Settings.BackendPort)
+			if err != nil {
+				response.WriteJSON(w, response.ErrDefault(err.Error()))
+				return
+			}
+			in.Security.RealityFallbackPort = fp
+		}
 	}
 	mux, err := h.repo.GetNodePortMux(row.NodeID)
 	if err != nil {
@@ -1271,8 +1291,8 @@ func (h *Handler) saveManagedInbound(w http.ResponseWriter, row model.NodeInboun
 		return
 	}
 	if willMux {
-		if row.MuxPort <= 0 || row.MuxPort == in.Port || row.MuxPort == in.Settings.BackendPort {
-			mp, err := h.pickFreeMuxPort(row.NodeID, row.ID, in.Port, in.Settings.BackendPort)
+		if row.MuxPort <= 0 || row.MuxPort == in.Port || row.MuxPort == in.Settings.BackendPort || row.MuxPort == in.Security.RealityFallbackPort {
+			mp, err := h.pickFreeMuxPort(row.NodeID, row.ID, in.Port, in.Settings.BackendPort, in.Security.RealityFallbackPort)
 			if err != nil {
 				response.WriteJSON(w, response.ErrDefault(err.Error()))
 				return
@@ -1404,6 +1424,35 @@ func (h *Handler) pickFreeInboundPort(nodeID, excludeInboundID int64) (int, erro
 	return 0, errors.New("未找到可用端口，请手动指定")
 }
 
+func (h *Handler) realityFallbackPortBusy(nodeID, excludeInboundID int64, port int, extraForbidden ...int) bool {
+	if port < 1024 || port > 65535 {
+		return true
+	}
+	if h.nodeReservedLocalPorts(nodeID, excludeInboundID, extraForbidden...)[port] {
+		return true
+	}
+	occ, err := h.repo.NodeForwardOrTunnelPortRangeOccupant(nodeID, port, port)
+	return err != nil || occ != ""
+}
+
+func (h *Handler) pickFreeRealityFallbackPort(nodeID, excludeInboundID int64, extraForbidden ...int) (int, error) {
+	used := h.nodeReservedLocalPorts(nodeID, excludeInboundID, extraForbidden...)
+	for i := 0; i < 128; i++ {
+		port := 20000 + rand.Intn(40000)
+		if used[port] {
+			continue
+		}
+		occ, err := h.repo.NodeForwardOrTunnelPortRangeOccupant(nodeID, port, port)
+		if err != nil {
+			return 0, err
+		}
+		if occ == "" {
+			return port, nil
+		}
+	}
+	return 0, errors.New("未找到可用的 Reality 回落端口，请手动指定")
+}
+
 // portSpan is a port range an inbound occupies on its node.
 type portSpan struct {
 	lo, hi int
@@ -1457,6 +1506,9 @@ func inboundSpans(kernelType string, in kernel.Inbound) []portSpan {
 	spans := []portSpan{{lo: in.Port, hi: in.Port, net: netSpec, what: "端口", isMain: true}}
 	if bp := in.Settings.BackendPort; bp > 0 {
 		spans = append(spans, portSpan{lo: bp, hi: bp, net: "tcp,udp", what: "后端端口"})
+	}
+	if in.Security.Type == kernel.SecurityReality && in.Security.RealityNoSteal && in.Security.RealityFallbackPort > 0 {
+		spans = append(spans, portSpan{lo: in.Security.RealityFallbackPort, hi: in.Security.RealityFallbackPort, net: "tcp", what: "Reality 回落端口"})
 	}
 	if lo, hi := in.HopRange(); lo > 0 {
 		spans = append(spans, portSpan{lo: lo, hi: hi, net: "udp", what: "端口跳跃范围"})
@@ -2052,7 +2104,7 @@ func (h *Handler) buildKernelApplyPayloadWithOverride(k *model.NodeKernel, realm
 		SingboxHTTPClient:  kernelCaps(k.Version).SingboxHTTPClient,
 		SingboxSnell:       kernelCaps(k.Version).SingboxSnell,
 		SingboxPreferGoDNS: kernelCaps(k.Version).SingboxPreferGoDNS,
-		NoUserMarks:        node != nil && nftCannotMark(node.NftError),
+		NoUserMarks:        node != nil && strings.TrimSpace(node.NftError) != "",
 		KernelStats:        useXrayStats,
 		SingboxNTP:         singboxNTP,
 		SingboxNoCacheFile: singboxNoCacheFile,

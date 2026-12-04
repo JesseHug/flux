@@ -38,6 +38,24 @@ func TestAPITokenExtractionAndScopes(t *testing.T) {
 					Claims: auth.Claims{Sub: "1", User: "admin_user", RoleID: 0},
 					Scope:  APITokenScopeOperator,
 				}, nil
+			case "flx_operator_node_create":
+				return &APITokenIdentity{
+					Claims:     auth.Claims{Sub: "1", User: "admin_user", RoleID: 0},
+					Scope:      APITokenScopeOperator,
+					ExtraPerms: []string{APITokenPermNodeCreate},
+				}, nil
+			case "flx_operator_kernel_install":
+				return &APITokenIdentity{
+					Claims:     auth.Claims{Sub: "1", User: "admin_user", RoleID: 0},
+					Scope:      APITokenScopeOperator,
+					ExtraPerms: []string{APITokenPermKernelInstall},
+				}, nil
+			case "flx_readonly_with_extra":
+				return &APITokenIdentity{
+					Claims:     auth.Claims{Sub: "1", User: "admin_user", RoleID: 0},
+					Scope:      APITokenScopeReadonly,
+					ExtraPerms: []string{APITokenPermNodeCreate, APITokenPermKernelInstall},
+				}, nil
 			case "flx_ip_blocked":
 				return nil, ErrAPITokenIPForbidden
 			default:
@@ -157,5 +175,18 @@ func TestAPITokenExtractionAndScopes(t *testing.T) {
 		} {
 			assertCode(t, send(hardBlocked, "Authorization", "Bearer flx_operator_secret"), 403)
 		}
+	})
+
+	t.Run("optional extra perms on operator tokens", func(t *testing.T) {
+		assertCode(t, send("/api/v1/node/create", "X-API-Key", "flx_operator_node_create"), 0)
+		assertCode(t, send("/api/v1/kernel/install", "X-API-Key", "flx_operator_node_create"), 403)
+		assertCode(t, send("/api/v1/node/delete", "X-API-Key", "flx_operator_node_create"), 403)
+
+		assertCode(t, send("/api/v1/kernel/install", "X-API-Key", "flx_operator_kernel_install"), 0)
+		assertCode(t, send("/api/v1/node/create", "X-API-Key", "flx_operator_kernel_install"), 403)
+		assertCode(t, send("/api/v1/node/update", "X-API-Key", "flx_operator_kernel_install"), 403)
+
+		assertCode(t, send("/api/v1/node/create", "X-API-Key", "flx_readonly_with_extra"), 403)
+		assertCode(t, send("/api/v1/kernel/install", "X-API-Key", "flx_readonly_with_extra"), 403)
 	})
 }

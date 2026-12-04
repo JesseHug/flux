@@ -27,6 +27,8 @@ import {
   updateConfigs,
   exportBackup,
   importBackup,
+  generateBackupAgeKeypair,
+  type BackupEncryptMode,
   getAnnouncement,
   updateAnnouncement,
   getStorageSummary,
@@ -39,6 +41,10 @@ import { AnimatedPage } from "@/components/animated-page";
 import { PageHeader, PageTabs } from "@/components/page-kit";
 import { ThemeSettings } from "@/components/theme-settings";
 import { useH5Mode } from "@/hooks/useH5Mode";
+import {
+  AgeKeygenModal,
+  type GeneratedAgeKeypair,
+} from "@/pages/config/age-keygen-modal";
 import { NotifySettings, notifySummary } from "@/pages/config/notify-card";
 import {
   ConfigLayoutContext,
@@ -48,6 +54,7 @@ import {
 } from "@/pages/config/section";
 import { ApiTokenCard } from "@/pages/config/api-token-card";
 import { GistBackup } from "@/pages/config/gist-backup";
+import { WebDAVBackup } from "@/pages/config/webdav-backup";
 import { isAdmin } from "@/utils/auth";
 import { getCachedConfigs, configCache, updateSiteConfig } from "@/config/site";
 import { githubCallbackUrl } from "@/utils/github-login";
@@ -346,6 +353,28 @@ function formatBackupImportSummary(result?: BackupImportResult | null): string {
 
 const BACKUP_TYPE_VALUES = BACKUP_TYPE_OPTIONS.map((option) => option.value);
 
+function arrayBufferToBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  const chunkSize = 0x8000;
+  const chunks: string[] = [];
+
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    chunks.push(String.fromCharCode(...bytes.subarray(i, i + chunkSize)));
+  }
+
+  return window.btoa(chunks.join(""));
+}
+
+function isEncryptedBackupBytes(fileName: string, buf: ArrayBuffer): boolean {
+  if (fileName.toLowerCase().endsWith(".age")) return true;
+  const head = new TextDecoder().decode(buf.slice(0, 64)).trimStart();
+
+  return (
+    head.startsWith("age-encryption.org/v1") ||
+    head.startsWith("-----BEGIN AGE ENCRYPTED FILE-----")
+  );
+}
+
 // 初始化时从缓存读取配置，避免闪烁
 const getInitialConfigs = (): Record<string, string> => {
   if (typeof window === "undefined") return {};
@@ -513,11 +542,23 @@ export default function ConfigPage() {
 
   const [exportTypes, setExportTypes] = useState<string[]>([]);
   const [importTypes, setImportTypes] = useState<string[]>([]);
+  const [exportEncryptMode, setExportEncryptMode] =
+    useState<BackupEncryptMode>("none");
+  const [exportAgeRecipients, setExportAgeRecipients] = useState("");
+  const [exportEncryptPassword, setExportEncryptPassword] = useState("");
+  const [exportGeneratingKey, setExportGeneratingKey] = useState(false);
+  const [generatedAgeKeypair, setGeneratedAgeKeypair] =
+    useState<GeneratedAgeKeypair | null>(null);
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
   const [exportSelectorOpen, setExportSelectorOpen] = useState(false);
   const [importSelectorOpen, setImportSelectorOpen] = useState(false);
   const [importFileName, setImportFileName] = useState("");
+  const [pendingEncryptedImport, setPendingEncryptedImport] = useState<{
+    fileName: string;
+    base64: string;
+  } | null>(null);
+  const [importDecryptSecret, setImportDecryptSecret] = useState("");
   const backupFileInputRef = useRef<HTMLInputElement>(null);
 
   const logoFileInputRef = useRef<HTMLInputElement>(null);
@@ -1445,13 +1486,45 @@ export default function ConfigPage() {
     }
     setExporting(true);
     try {
-      await exportBackup(exportTypes);
-      toast.success("导出成功");
+      await exportBackup(exportTypes, {
+        encryptMode: exportEncryptMode,
+        ageRecipients: exportAgeRecipients.trim(),
+        encryptPassword: exportEncryptPassword,
+      });
+      toast.success(
+        exportEncryptMode === "none"
+          ? "导出成功"
+          : "已导出 age 加密备份 (.json.age)",
+      );
       setExportSelectorOpen(false);
-    } catch {
-      toast.error("导出失败，请重试");
+      setExportEncryptPassword("");
+    } catch (err) {
+      toast.error(
+        err instanceof Error && err.message ? err.message : "导出失败，请重试",
+      );
     } finally {
       setExporting(false);
+    }
+  };
+
+  const handleGenerateExportAgeKeypair = async () => {
+    setExportGeneratingKey(true);
+    try {
+      const res = await generateBackupAgeKeypair();
+
+      if (res.code !== 0 || !res.data?.publicKey) {
+        toast.error(res.msg || "生成 age 密钥对失败");
+
+        return;
+      }
+      setExportAgeRecipients((prev) =>
+        prev.trim()
+          ? `${prev.trim()}\n${res.data.publicKey}`
+          : res.data.publicKey,
+      );
+      setGeneratedAgeKeypair(res.data);
+    } finally {
+      setExportGeneratingKey(false);
     }
   };
 
@@ -1481,8 +1554,35 @@ export default function ConfigPage() {
     setImporting(true);
 
     try {
-      const text = await file.text();
+      const buf = await file.arrayBuffer();
+
+      if (isEncryptedBackupBytes(file.name, buf)) {
+        setPendingEncryptedImport({
+          fileName: file.name,
+          base64: arrayBufferToBase64(buf),
+        });
+        setImportDecryptSecret("");
+
+        return;
+      }
+
+      const text = new TextDecoder().decode(buf);
       const data = JSON.parse(text);
+
+      if (
+        data &&
+        typeof data === "object" &&
+        typeof data.data === "string" &&
+        (data.flux === "encrypted-backup" || data.flyx === "encrypted-backup")
+      ) {
+        setPendingEncryptedImport({
+          fileName: file.name,
+          base64: arrayBufferToBase64(buf),
+        });
+        setImportDecryptSecret("");
+
+        return;
+      }
 
       const response = await importBackup({
         types: importTypes,
@@ -1503,6 +1603,37 @@ export default function ConfigPage() {
       if (backupFileInputRef.current) {
         backupFileInputRef.current.value = "";
       }
+    }
+  };
+
+  const handleConfirmEncryptedImport = async () => {
+    if (!pendingEncryptedImport) return;
+    if (!importDecryptSecret.trim()) {
+      toast.error("请输入解密私钥或口令");
+
+      return;
+    }
+    setImporting(true);
+    try {
+      const response = await importBackup({
+        types: importTypes,
+        encryptedData: pendingEncryptedImport.base64,
+        decryptSecret: importDecryptSecret,
+      });
+
+      if (response.code === 0) {
+        toast.success(formatBackupImportSummary(response.data));
+        setPendingEncryptedImport(null);
+        setImportDecryptSecret("");
+        setImportTypes([]);
+        setImportFileName("");
+      } else {
+        toast.error("导入失败: " + response.msg);
+      }
+    } catch {
+      toast.error("导入失败，请重试");
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -1828,7 +1959,7 @@ export default function ConfigPage() {
           >
             <Field
               inline
-              help={`选择数据类型，导出为 JSON 文件；已选 ${exportTypes.length} / ${BACKUP_TYPE_VALUES.length}`}
+              help={`选择数据类型，导出为 .json 或 .json.age 加密文件；已选 ${exportTypes.length} / ${BACKUP_TYPE_VALUES.length}`}
               label="导出数据"
             >
               <Button
@@ -1843,7 +1974,7 @@ export default function ConfigPage() {
 
             <input
               ref={backupFileInputRef}
-              accept=".json"
+              accept=".json,.age"
               className="hidden"
               type="file"
               onChange={handleFileChange}
@@ -1868,6 +1999,7 @@ export default function ConfigPage() {
             </Field>
 
             <GistBackup />
+            <WebDAVBackup />
           </ConfigSection>
 
           <ConfigSection
@@ -2047,8 +2179,78 @@ export default function ConfigPage() {
           {(onClose) => (
             <>
               <ModalHeader>选择导出内容</ModalHeader>
-              <ModalBody>
+              <ModalBody className="space-y-4">
                 {renderTypeSelection("导出内容", exportTypes, setExportTypes)}
+
+                <div className="space-y-3 border-t border-divider pt-3">
+                  <Field
+                    help="可导出为明文 .json 或标准 age 加密文件（.json.age）"
+                    label="导出加密方式"
+                  >
+                    <select
+                      aria-label="导出加密方式"
+                      className="select-chevron h-10 w-full rounded-md border border-divider bg-background pl-3 text-sm"
+                      value={exportEncryptMode}
+                      onChange={(e) =>
+                        setExportEncryptMode(
+                          e.target.value as BackupEncryptMode,
+                        )
+                      }
+                    >
+                      <option value="none">不加密（.json）</option>
+                      <option value="age_pubkey">
+                        age 公钥加密（.json.age）
+                      </option>
+                      <option value="age_passphrase">
+                        age 口令加密（.json.age）
+                      </option>
+                    </select>
+                  </Field>
+
+                  {exportEncryptMode === "age_pubkey" ? (
+                    <Field
+                      help="支持后量子混合公钥（age1pq1...）或经典 X25519 公钥（age1...），可每行一个多个接收方（二者不可混用）"
+                      label="age 公钥"
+                    >
+                      <div className="space-y-2">
+                        <Textarea
+                          aria-label="导出 age 公钥"
+                          minRows={2}
+                          placeholder="age1pq1..."
+                          value={exportAgeRecipients}
+                          variant="bordered"
+                          onChange={(e) =>
+                            setExportAgeRecipients(e.target.value)
+                          }
+                        />
+                        <Button
+                          isLoading={exportGeneratingKey}
+                          size="sm"
+                          variant="flat"
+                          onPress={() => void handleGenerateExportAgeKeypair()}
+                        >
+                          生成后量子 age 密钥对
+                        </Button>
+                      </div>
+                    </Field>
+                  ) : null}
+
+                  {exportEncryptMode === "age_passphrase" ? (
+                    <Field label="age 加密口令">
+                      <Input
+                        aria-label="导出 age 加密口令"
+                        autoComplete="new-password"
+                        placeholder="输入用于加密本次导出的口令"
+                        type="password"
+                        value={exportEncryptPassword}
+                        variant="bordered"
+                        onChange={(e) =>
+                          setExportEncryptPassword(e.target.value)
+                        }
+                      />
+                    </Field>
+                  ) : null}
+                </div>
               </ModalBody>
               <ModalFooter>
                 <Button variant="light" onPress={onClose}>
@@ -2097,6 +2299,68 @@ export default function ConfigPage() {
           )}
         </ModalContent>
       </Modal>
+
+      <Modal
+        classNames={{
+          base: "!w-[calc(100%-32px)] !mx-auto sm:!w-full overflow-hidden",
+        }}
+        isOpen={Boolean(pendingEncryptedImport)}
+        onOpenChange={(open) => {
+          if (!open && !importing) {
+            setPendingEncryptedImport(null);
+            setImportDecryptSecret("");
+          }
+        }}
+      >
+        <ModalContent>
+          <ModalHeader>解密并导入备份</ModalHeader>
+          <ModalBody className="space-y-3">
+            <p className="text-xs text-default-500">
+              已选择加密备份文件：
+              <span className="font-mono text-foreground">
+                {pendingEncryptedImport?.fileName}
+              </span>
+            </p>
+            <Field
+              help="如用 age 公钥加密请粘贴 AGE-SECRET-KEY-PQ-1... 或 AGE-SECRET-KEY-1... 私钥；如用口令加密请填写加密口令（兼容旧版加密备份）"
+              label="解密私钥或口令"
+            >
+              <Textarea
+                aria-label="导入解密私钥或口令"
+                minRows={2}
+                placeholder="AGE-SECRET-KEY-PQ-1... / AGE-SECRET-KEY-1... 或解密口令"
+                value={importDecryptSecret}
+                variant="bordered"
+                onChange={(e) => setImportDecryptSecret(e.target.value)}
+              />
+            </Field>
+          </ModalBody>
+          <ModalFooter>
+            <Button
+              isDisabled={importing}
+              variant="light"
+              onPress={() => {
+                setPendingEncryptedImport(null);
+                setImportDecryptSecret("");
+              }}
+            >
+              取消
+            </Button>
+            <Button
+              color="primary"
+              isLoading={importing}
+              onPress={() => void handleConfirmEncryptedImport()}
+            >
+              {importing ? "解密导入中..." : "解密并导入"}
+            </Button>
+          </ModalFooter>
+        </ModalContent>
+      </Modal>
+
+      <AgeKeygenModal
+        keypair={generatedAgeKeypair}
+        onClose={() => setGeneratedAgeKeypair(null)}
+      />
 
       <Modal
         classNames={{

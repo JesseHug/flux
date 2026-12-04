@@ -211,11 +211,17 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/backup/export", h.backupExport)
 	mux.HandleFunc("/api/v1/backup/import", h.backupImport)
 	mux.HandleFunc("/api/v1/backup/restore", h.backupImport)
+	mux.HandleFunc("/api/v1/backup/age/keygen", h.backupAgeKeygen)
 	mux.HandleFunc("/api/v1/backup/gist/status", h.gistBackupStatus)
 	mux.HandleFunc("/api/v1/backup/gist/save", h.gistBackupSave)
 	mux.HandleFunc("/api/v1/backup/gist/upload", h.gistBackupUpload)
 	mux.HandleFunc("/api/v1/backup/gist/versions", h.gistBackupVersions)
 	mux.HandleFunc("/api/v1/backup/gist/restore", h.gistBackupRestore)
+	mux.HandleFunc("/api/v1/backup/webdav/status", h.webdavBackupStatus)
+	mux.HandleFunc("/api/v1/backup/webdav/save", h.webdavBackupSave)
+	mux.HandleFunc("/api/v1/backup/webdav/upload", h.webdavBackupUpload)
+	mux.HandleFunc("/api/v1/backup/webdav/files", h.webdavBackupFiles)
+	mux.HandleFunc("/api/v1/backup/webdav/restore", h.webdavBackupRestore)
 	mux.HandleFunc("/api/v1/api/v1/backup/export", h.backupExport)
 	mux.HandleFunc("/api/v1/api/v1/backup/import", h.backupImport)
 	mux.HandleFunc("/api/v1/api/v1/backup/restore", h.backupImport)
@@ -1621,7 +1627,10 @@ func (h *Handler) verifyCloudflareTurnstile(token, secretKey string) bool {
 }
 
 type backupExportRequest struct {
-	Types []string `json:"types"`
+	Types           []string `json:"types"`
+	EncryptMode     string   `json:"encryptMode,omitempty"`
+	AgeRecipients   string   `json:"ageRecipients,omitempty"`
+	EncryptPassword string   `json:"encryptPassword,omitempty"`
 }
 
 func (h *Handler) backupExport(w http.ResponseWriter, r *http.Request) {
@@ -1635,31 +1644,59 @@ func (h *Handler) backupExport(w http.ResponseWriter, r *http.Request) {
 		response.WriteJSON(w, response.Err(500, "请求参数错误"))
 		return
 	}
+	mode, err := normalizeBackupEncryptMode(req.EncryptMode)
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusBadRequest)
+		response.WriteJSON(w, response.ErrDefault(err.Error()))
+		return
+	}
 
 	var backup interface{}
-	var err error
-
 	if len(req.Types) == 0 {
 		backup, err = h.repo.ExportAll()
 	} else {
 		backup, err = h.repo.ExportPartial(req.Types)
 	}
-
 	if err != nil {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusInternalServerError)
 		response.WriteJSON(w, response.Err(-2, err.Error()))
 		return
 	}
 
-	w.Header().Set("Content-Disposition", "attachment; filename=backup.json")
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(backup); err != nil {
+	plain, err := json.MarshalIndent(backup, "", "  ")
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusInternalServerError)
 		response.WriteJSON(w, response.Err(-2, err.Error()))
 		return
+	}
+
+	payload, ext, err := encryptBackupBytes(plain, mode, req.AgeRecipients, req.EncryptPassword)
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusBadRequest)
+		response.WriteJSON(w, response.ErrDefault(err.Error()))
+		return
+	}
+
+	if ext == ".json.age" {
+		w.Header().Set("Content-Disposition", "attachment; filename=backup.json.age")
+		w.Header().Set("Content-Type", "application/octet-stream")
+	} else {
+		w.Header().Set("Content-Disposition", "attachment; filename=backup.json")
+		w.Header().Set("Content-Type", "application/json")
+	}
+	if _, err := w.Write(payload); err != nil {
+		log.Printf("write backup export response: %v", err)
 	}
 }
 
 type backupImportRequest struct {
-	Types []string `json:"types"`
+	Types         []string `json:"types"`
+	EncryptedData string   `json:"encryptedData,omitempty"`
+	DecryptSecret string   `json:"decryptSecret,omitempty"`
 	repo.BackupData
 }
 
@@ -1678,6 +1715,29 @@ func (h *Handler) backupImport(w http.ResponseWriter, r *http.Request) {
 	if len(req.Types) == 0 {
 		response.WriteJSON(w, response.Err(500, "请选择要导入的数据类型"))
 		return
+	}
+
+	if enc := strings.TrimSpace(req.EncryptedData); enc != "" {
+		if len(enc) > gistMaxBackupBytes*4 {
+			response.WriteJSON(w, response.ErrDefault("加密备份文件过大"))
+			return
+		}
+		rawBytes, err := base64.StdEncoding.DecodeString(enc)
+		if err != nil {
+			response.WriteJSON(w, response.ErrDefault("加密备份编码无效"))
+			return
+		}
+		plain, _, err := openBackupContent(rawBytes, req.DecryptSecret)
+		if err != nil {
+			response.WriteJSON(w, response.ErrDefault(err.Error()))
+			return
+		}
+		var parsed repo.BackupData
+		if err := json.Unmarshal(plain, &parsed); err != nil || parsed.Version == "" {
+			response.WriteJSON(w, response.ErrDefault("备份数据格式错误"))
+			return
+		}
+		req.BackupData = parsed
 	}
 
 	autoBackup, err := h.repo.ExportAll()

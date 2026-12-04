@@ -191,6 +191,46 @@ async function answer(config: InternalAxiosRequestConfig) {
   if (bare === "api-token/list") {
     return { code: 0, msg: "操作成功", data: [], ts: Date.now() };
   }
+  if (bare === "backup/age/keygen") {
+    return {
+      code: 0,
+      msg: "操作成功",
+      data: {
+        publicKey:
+          "age1pq1demo000000000000000000000000000000000000000000000000000000",
+        secretKey:
+          "AGE-SECRET-KEY-PQ-1DEMOKEY0000000000000000000000000000000000000000000000000",
+      },
+      ts: Date.now(),
+    };
+  }
+  if (bare === "backup/webdav/status") {
+    return {
+      code: 0,
+      msg: "操作成功",
+      data: {
+        configured: false,
+        url: "",
+        username: "",
+        passwordSet: false,
+        dir: "flux-backup",
+        encryptMode: "none",
+        ageRecipients: "",
+        encryptPasswordSet: false,
+        encrypted: false,
+        intervalHours: 0,
+        keepCount: 7,
+        lastAt: 0,
+        lastUpload: 0,
+        lastFile: "",
+        lastError: "",
+      },
+      ts: Date.now(),
+    };
+  }
+  if (bare === "backup/webdav/files") {
+    return { code: 0, msg: "操作成功", data: [], ts: Date.now() };
+  }
   if (bare === "cf-pool/list") {
     return { code: 0, msg: "操作成功", data: [], ts: Date.now() };
   }

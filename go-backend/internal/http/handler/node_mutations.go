@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -139,6 +140,7 @@ func (h *Handler) nodeUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	usesNftablesRuntime := forwardMode == "nftables" || defaultNodeForwardMode(currentForwardMode) == "nftables"
 	existingNode, _ := h.repo.GetNodeByID(id)
+	oldAddrs := canonicalNodeAddresses(existingNode)
 	isRemoteNode := existingNode != nil && existingNode.IsRemote == 1
 	if !isRemoteNode && currentStatus == 1 && !usesNftablesRuntime && (newHTTP != currentHTTP || newTLS != currentTLS || newSocks != currentSocks) {
 		if err := h.applyNodeProtocolChange(id, newHTTP, newTLS, newSocks); err != nil {
@@ -179,6 +181,11 @@ func (h *Handler) nodeUpdate(w http.ResponseWriter, r *http.Request) {
 		if err := h.repo.UpdateNodeStatus(id, 1); err != nil {
 			response.WriteJSON(w, response.Err(-2, err.Error()))
 			return
+		}
+	}
+	if updatedNode, _ := h.repo.GetNodeByID(id); updatedNode != nil {
+		if !slices.Equal(oldAddrs, canonicalNodeAddresses(updatedNode)) {
+			h.refreshWhitelistsForDialerNode(id)
 		}
 	}
 	response.WriteJSON(w, response.OKEmpty())
