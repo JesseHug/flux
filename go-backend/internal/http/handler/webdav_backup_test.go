@@ -371,3 +371,138 @@ func TestWebDAVBackupAgePublicKeyUploadAndRestore(t *testing.T) {
 		t.Fatalf("webdav encrypt mode lost after restore: %+v", davMode)
 	}
 }
+
+func TestWebDAVMonthlyUploadQuotaAndRollover(t *testing.T) {
+	r, err := repo.Open(t.TempDir() + "/webdav-quota.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	h := New(r, "unit-test-secret")
+	srv, dav := newMockWebDAVServer(t, "alice", "app-secret")
+
+	call := func(fn http.HandlerFunc, body string) response.R {
+		rec := httptest.NewRecorder()
+		fn(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)))
+		var out response.R
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("decode response: %v body=%s", err, rec.Body.String())
+		}
+		return out
+	}
+
+	// Default monthlyLimitMb is 500 before anything is explicitly saved.
+	initStatus := call(h.webdavBackupStatus, `{}`)
+	initRaw, _ := json.Marshal(initStatus.Data)
+	var st webdavStatusView
+	if err := json.Unmarshal(initRaw, &st); err != nil || st.MonthlyLimitMB != 500 {
+		t.Fatalf("expected default monthlyLimitMb=500, got %s err=%v", initRaw, err)
+	}
+
+	// Invalid monthlyLimitMb rejected.
+	for _, badVal := range []int{-1, 5, 200000} {
+		if bad := call(h.webdavBackupSave, fmt.Sprintf(
+			`{"url":"%s/dav","username":"alice","password":"app-secret","dir":"flux-backup","encryptMode":"none","intervalHours":24,"keepCount":7,"monthlyLimitMb":%d}`,
+			srv.URL, badVal,
+		)); bad.Code == 0 {
+			t.Fatalf("expected invalid monthlyLimitMb=%d to fail: %+v", badVal, bad)
+		}
+	}
+
+	// Save with 10 MB monthly limit and no encryption -> produces compact .json.
+	if ok := call(h.webdavBackupSave, fmt.Sprintf(
+		`{"url":"%s/dav","username":"alice","password":"app-secret","dir":"flux-backup","encryptMode":"none","intervalHours":24,"keepCount":7,"monthlyLimitMb":10}`,
+		srv.URL,
+	)); ok.Code != 0 {
+		t.Fatalf("save 10MB quota config failed: %+v", ok)
+	}
+
+	if err := r.UpsertConfigs(map[string]string{"app_name": "CompactWebDAV"}, time.Now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+
+	curMonth := webdavCurrentMonthKey(time.Now())
+	nearLimit := strconv.FormatInt(10*1024*1024-1, 10)
+	if err := r.UpsertConfigs(map[string]string{
+		webdavConfigMonthKey:   curMonth,
+		webdavConfigMonthBytes: nearLimit,
+	}, time.Now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Force upload exceeding 10MB limit is blocked BEFORE creating/putting files on WebDAV.
+	if _, err := h.webdavUpload(context.Background(), true); err == nil || !strings.Contains(err.Error(), "上限") {
+		t.Fatalf("expected monthly quota limit error, got %v", err)
+	}
+	dav.mu.Lock()
+	putFiles := len(dav.files)
+	dav.mu.Unlock()
+	if putFiles != 0 {
+		t.Fatalf("expected 0 uploaded files when blocked by quota, got %d", putFiles)
+	}
+
+	// Roll over to a previous month -> counter resets and upload succeeds with compact .json!
+	prevMonth := time.Now().AddDate(0, -1, 0).Local().Format("2006-01")
+	if prevMonth == curMonth {
+		prevMonth = "1999-12"
+	}
+	if err := r.UpsertConfigs(map[string]string{
+		webdavConfigMonthKey:   prevMonth,
+		webdavConfigMonthBytes: "999999999",
+	}, time.Now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := h.webdavUpload(context.Background(), true)
+	if err != nil || !res.Uploaded {
+		t.Fatalf("expected rollover upload to succeed, got res=%+v err=%v", res, err)
+	}
+
+	var uploadedName string
+	dav.mu.Lock()
+	for fp, f := range dav.files {
+		uploadedName = path.Base(fp)
+		if !strings.HasSuffix(uploadedName, ".json") || !json.Valid(f.data) || strings.Contains(string(f.data), "\n  ") {
+			dav.mu.Unlock()
+			t.Fatalf("expected compact .json payload on WebDAV, got %q (len=%d)", uploadedName, len(f.data))
+		}
+	}
+	dav.mu.Unlock()
+
+	afterStatus := call(h.webdavBackupStatus, `{}`)
+	afterRaw, _ := json.Marshal(afterStatus.Data)
+	if err := json.Unmarshal(afterRaw, &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.MonthKey != curMonth || st.LastSize <= 0 || st.MonthUploadedBytes != st.LastSize {
+		t.Fatalf("unexpected quota counters after rollover upload: %+v", st)
+	}
+
+	// Plain compact .json restores cleanly via webdavBackupRestore without password.
+	if err := r.UpsertConfigs(map[string]string{"app_name": "MutatedPlainDav"}, time.Now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	if ok := call(h.webdavBackupRestore, fmt.Sprintf(`{"file":%q}`, uploadedName)); ok.Code != 0 {
+		t.Fatalf("plain .json webdav restore failed: %+v", ok)
+	}
+	if cfg, _ := r.GetConfigByName("app_name"); cfg == nil || cfg.Value != "CompactWebDAV" {
+		t.Fatalf("expected CompactWebDAV restored from .json, got %+v", cfg)
+	}
+
+	// Setting monthlyLimitMb=0 disables quota enforcement.
+	if ok := call(h.webdavBackupSave, fmt.Sprintf(
+		`{"url":"%s/dav","username":"alice","password":"app-secret","dir":"flux-backup","encryptMode":"none","intervalHours":24,"keepCount":7,"monthlyLimitMb":0}`,
+		srv.URL,
+	)); ok.Code != 0 {
+		t.Fatalf("save unlimited quota config failed: %+v", ok)
+	}
+	if err := r.UpsertConfigs(map[string]string{
+		webdavConfigMonthKey:   curMonth,
+		webdavConfigMonthBytes: "999999999",
+	}, time.Now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	if resUnlim, err := h.webdavUpload(context.Background(), true); err != nil || !resUnlim.Uploaded {
+		t.Fatalf("expected unlimited quota upload to succeed, got res=%+v err=%v", resUnlim, err)
+	}
+}

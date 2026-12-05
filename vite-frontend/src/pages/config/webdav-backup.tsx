@@ -39,7 +39,7 @@ const INTERVALS: Array<[number, string]> = [
 ];
 
 const ENCRYPT_MODES: Array<[BackupEncryptMode, string]> = [
-  ["none", "不加密（明文 JSON）"],
+  ["none", "不加密（精简 JSON）"],
   ["age_pubkey", "age 公钥加密（推荐，面板不存私钥）"],
   ["age_passphrase", "age 口令加密"],
 ];
@@ -78,6 +78,7 @@ export function WebDAVBackup() {
   const [encryptPassword, setEncryptPassword] = useState("");
   const [intervalHours, setIntervalHours] = useState(0);
   const [keepCount, setKeepCount] = useState("7");
+  const [monthlyLimitMb, setMonthlyLimitMb] = useState("500");
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [generatingKey, setGeneratingKey] = useState(false);
@@ -94,6 +95,7 @@ export function WebDAVBackup() {
     setAgeRecipients(s.ageRecipients || "");
     setIntervalHours(s.intervalHours);
     setKeepCount(String(s.keepCount || 7));
+    setMonthlyLimitMb(String(s.monthlyLimitMb ?? 500));
     setPassword("");
     setEncryptPassword("");
   };
@@ -107,6 +109,7 @@ export function WebDAVBackup() {
   if (!status) return null;
 
   const parsedKeepCount = Number(keepCount);
+  const parsedMonthlyLimit = Number(monthlyLimitMb);
   const dirty =
     url.trim() !== status.url ||
     username.trim() !== status.username ||
@@ -116,7 +119,8 @@ export function WebDAVBackup() {
     ageRecipients.trim() !== (status.ageRecipients || "").trim() ||
     encryptPassword !== "" ||
     intervalHours !== status.intervalHours ||
-    parsedKeepCount !== (status.keepCount || 7);
+    parsedKeepCount !== (status.keepCount || 7) ||
+    parsedMonthlyLimit !== (status.monthlyLimitMb ?? 500);
 
   const save = async (patch: {
     clearConfig?: boolean;
@@ -133,6 +137,17 @@ export function WebDAVBackup() {
 
       return false;
     }
+    if (
+      !patch.clearConfig &&
+      (!Number.isInteger(parsedMonthlyLimit) ||
+        parsedMonthlyLimit < 0 ||
+        (parsedMonthlyLimit > 0 &&
+          (parsedMonthlyLimit < 10 || parsedMonthlyLimit > 102400)))
+    ) {
+      toast.error("每月流量上限请填写 0（不限）或 10–102400 的整数");
+
+      return false;
+    }
     setSaving(true);
     try {
       const nextMode = patch.clearEncryptPassword ? "none" : encryptMode;
@@ -146,6 +161,9 @@ export function WebDAVBackup() {
         encryptPassword,
         intervalHours,
         keepCount: Number.isInteger(parsedKeepCount) ? parsedKeepCount : 7,
+        monthlyLimitMb: Number.isInteger(parsedMonthlyLimit)
+          ? parsedMonthlyLimit
+          : 500,
         ...patch,
       });
 
@@ -212,6 +230,12 @@ export function WebDAVBackup() {
   };
 
   const failed = status.lastError !== "";
+  const limitMb = status.monthlyLimitMb ?? 500;
+  const usedBytes = status.monthUploadedBytes || 0;
+  const usedPct =
+    limitMb > 0
+      ? Math.min(100, Math.round((usedBytes / (limitMb * 1024 * 1024)) * 100))
+      : 0;
 
   return (
     <>
@@ -223,8 +247,46 @@ export function WebDAVBackup() {
           />
           {failed
             ? `上次上传失败（${formatTime(status.lastAt)}）：${status.lastError}`
-            : `上次上传 ${formatTime(status.lastUpload || status.lastAt)} 成功${status.lastFile ? `（${status.lastFile}）` : ""}`}
+            : `上次上传 ${formatTime(status.lastUpload || status.lastAt)} 成功${status.lastFile ? `（${status.lastFile}${status.lastSize > 0 ? `，${formatSize(status.lastSize)}` : ""}）` : ""}`}
         </p>
+      )}
+      {status.configured && (
+        <div className="space-y-1.5 rounded-md border border-divider bg-default-100/40 px-3 py-2 text-xs text-default-600 dark:text-default-400">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              本月流量（{status.monthKey || "当月"}）：已用{" "}
+              {formatSize(usedBytes) || "0 B"}
+              {limitMb > 0 ? ` / ${limitMb} MB` : "（不限上限）"}
+            </span>
+            {limitMb > 0 ? (
+              <span
+                className={
+                  usedPct >= 100
+                    ? "font-medium text-danger"
+                    : usedPct >= 80
+                      ? "font-medium text-warning"
+                      : "text-default-500"
+                }
+              >
+                {usedPct}%
+              </span>
+            ) : null}
+          </div>
+          {limitMb > 0 ? (
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-default-200">
+              <div
+                className={`h-full transition-all ${
+                  usedPct >= 100
+                    ? "bg-danger"
+                    : usedPct >= 80
+                      ? "bg-warning"
+                      : "bg-primary"
+                }`}
+                style={{ width: `${usedPct}%` }}
+              />
+            </div>
+          ) : null}
+        </div>
       )}
 
       <Field
@@ -285,7 +347,7 @@ export function WebDAVBackup() {
       </Field>
 
       <Field
-        help="将在 WebDAV 下自动创建该目录并上传 .json 或 .json.age 备份文件（默认 flux-backup）"
+        help="将使用精简 JSON 在 WebDAV 下自动创建该目录并上传 .json 或 .json.age 备份文件（默认 flux-backup）"
         label="远程目录"
       >
         <Input
@@ -324,6 +386,7 @@ export function WebDAVBackup() {
           <div className="space-y-2">
             <Textarea
               aria-label="age 公钥列表"
+              maxRows={4}
               minRows={2}
               placeholder="age1pq1..."
               value={ageRecipients}
@@ -406,6 +469,22 @@ export function WebDAVBackup() {
           value={keepCount}
           variant="bordered"
           onChange={(e) => setKeepCount(e.target.value)}
+        />
+      </Field>
+
+      <Field
+        help="控制每月累计上传至 WebDAV 的流量上限（默认 500 MB，每月 1 日自动重置；填 0 表示不限制）"
+        label="每月流量上限 (MB)"
+      >
+        <Input
+          aria-label="WebDAV 每月流量上限 (MB)"
+          max={102400}
+          min={0}
+          placeholder="500"
+          type="number"
+          value={monthlyLimitMb}
+          variant="bordered"
+          onChange={(e) => setMonthlyLimitMb(e.target.value)}
         />
       </Field>
 
@@ -560,6 +639,7 @@ function WebDAVRestoreModal({
           >
             <Textarea
               aria-label="WebDAV 解密私钥或口令"
+              maxRows={4}
               minRows={2}
               placeholder="AGE-SECRET-KEY-PQ-1... / AGE-SECRET-KEY-1... 或解密口令（未加密留空）"
               value={password}

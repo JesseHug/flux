@@ -41,11 +41,17 @@ const (
 	webdavConfigLastError       = "webdav_last_error"
 	webdavConfigLastHash        = "webdav_last_hash"
 	webdavConfigLastFile        = "webdav_last_file"
+	webdavConfigMonthlyLimitMB  = "webdav_monthly_limit_mb"
+	webdavConfigMonthKey        = "webdav_month_key"
+	webdavConfigMonthBytes      = "webdav_month_bytes"
+	webdavConfigLastSize        = "webdav_last_size"
 
-	webdavDefaultDir       = "flux-backup"
-	webdavDefaultKeepCount = 7
-	webdavMaxKeepCount     = 90
-	webdavFilePrefix       = "flux-backup-"
+	webdavDefaultDir            = "flux-backup"
+	webdavDefaultKeepCount      = 7
+	webdavMaxKeepCount          = 90
+	webdavDefaultMonthlyLimitMB = 500
+	webdavMaxMonthlyLimitMB     = 102400
+	webdavFilePrefix            = "flux-backup-"
 )
 
 var (
@@ -63,6 +69,46 @@ func webdavKeepCountFromConfig(cfg map[string]string) int {
 		return webdavDefaultKeepCount
 	}
 	return v
+}
+
+func webdavMonthlyLimitMBFromConfig(cfg map[string]string) int {
+	raw, ok := cfg[webdavConfigMonthlyLimitMB]
+	if !ok || strings.TrimSpace(raw) == "" {
+		return webdavDefaultMonthlyLimitMB
+	}
+	v, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || v < 0 || (v > 0 && (v < 10 || v > webdavMaxMonthlyLimitMB)) {
+		return webdavDefaultMonthlyLimitMB
+	}
+	return v
+}
+
+func webdavCurrentMonthKey(now time.Time) string {
+	return now.Local().Format("2006-01")
+}
+
+func webdavMonthUploadedBytes(cfg map[string]string, now time.Time) (string, int64) {
+	curKey := webdavCurrentMonthKey(now)
+	if strings.TrimSpace(cfg[webdavConfigMonthKey]) != curKey {
+		return curKey, 0
+	}
+	v, err := strconv.ParseInt(strings.TrimSpace(cfg[webdavConfigMonthBytes]), 10, 64)
+	if err != nil || v < 0 {
+		return curKey, 0
+	}
+	return curKey, v
+}
+
+func webdavInt64Config(cfg map[string]string, key string) int64 {
+	v, err := strconv.ParseInt(strings.TrimSpace(cfg[key]), 10, 64)
+	if err != nil || v < 0 {
+		return 0
+	}
+	return v
+}
+
+func formatQuotaMB(bytes int64) string {
+	return fmt.Sprintf("%.2f MB", float64(bytes)/(1024*1024))
 }
 
 func normalizeWebDAVURL(raw string) (string, error) {
@@ -438,7 +484,7 @@ func (h *Handler) webdavBackupContent(cfg map[string]string) ([]byte, string, st
 	sum := sha256.Sum256(sumInput)
 
 	backup.ExportedAt = exportedAt
-	plain, err := json.MarshalIndent(backup, "", "  ")
+	plain, err := json.Marshal(backup)
 	if err != nil {
 		return nil, "", "", err
 	}
@@ -486,6 +532,18 @@ func (h *Handler) webdavUploadLocked(ctx context.Context, cfg map[string]string,
 	if !force && strings.TrimSpace(cfg[webdavConfigLastUpload]) != "" && hash == cfg[webdavConfigLastHash] {
 		return gistUploadResult{Message: "内容没有变化，没有产生新备份"}, nil
 	}
+	monthKey, usedBytes := webdavMonthUploadedBytes(cfg, nowTime)
+	limitMB := webdavMonthlyLimitMBFromConfig(cfg)
+	payloadSize := int64(len(content))
+	if limitMB > 0 {
+		limitBytes := int64(limitMB) * 1024 * 1024
+		if usedBytes+payloadSize > limitBytes {
+			return gistUploadResult{}, errText(fmt.Sprintf(
+				"本月 WebDAV 上传流量已达上限（已用 %s / 上限 %d MB，本次需 %s），已暂停上传直至下月重置",
+				formatQuotaMB(usedBytes), limitMB, formatQuotaMB(payloadSize),
+			))
+		}
+	}
 	username := cfg[webdavConfigUsername]
 	password := cfg[webdavConfigPassword]
 	if err := webdavEnsureDir(ctx, baseURL, dir, username, password); err != nil {
@@ -500,10 +558,14 @@ func (h *Handler) webdavUploadLocked(ctx context.Context, cfg map[string]string,
 		return gistUploadResult{}, err
 	}
 	now := nowTime.UnixMilli()
+	newMonthBytes := usedBytes + payloadSize
 	if err := h.repo.UpsertConfigs(map[string]string{
 		webdavConfigLastHash:   hash,
 		webdavConfigLastUpload: strconv.FormatInt(now, 10),
 		webdavConfigLastFile:   fileName,
+		webdavConfigMonthKey:   monthKey,
+		webdavConfigMonthBytes: strconv.FormatInt(newMonthBytes, 10),
+		webdavConfigLastSize:   strconv.FormatInt(payloadSize, 10),
 	}, now); err != nil {
 		return gistUploadResult{}, err
 	}
@@ -573,6 +635,10 @@ type webdavStatusView struct {
 	LastUpload         int64  `json:"lastUpload"`
 	LastFile           string `json:"lastFile"`
 	LastError          string `json:"lastError"`
+	MonthlyLimitMB     int    `json:"monthlyLimitMb"`
+	MonthKey           string `json:"monthKey"`
+	MonthUploadedBytes int64  `json:"monthUploadedBytes"`
+	LastSize           int64  `json:"lastSize"`
 }
 
 func webdavStatus(cfg map[string]string) webdavStatusView {
@@ -582,6 +648,7 @@ func webdavStatus(cfg map[string]string) webdavStatusView {
 		dir = webdavDefaultDir
 	}
 	encryptMode := webdavEffectiveEncryptMode(cfg)
+	monthKey, monthBytes := webdavMonthUploadedBytes(cfg, time.Now())
 	return webdavStatusView{
 		Configured:         rawURL != "",
 		URL:                rawURL,
@@ -598,6 +665,10 @@ func webdavStatus(cfg map[string]string) webdavStatusView {
 		LastUpload:         gistInt64(cfg, webdavConfigLastUpload),
 		LastFile:           cfg[webdavConfigLastFile],
 		LastError:          cfg[webdavConfigLastError],
+		MonthlyLimitMB:     webdavMonthlyLimitMBFromConfig(cfg),
+		MonthKey:           monthKey,
+		MonthUploadedBytes: monthBytes,
+		LastSize:           webdavInt64Config(cfg, webdavConfigLastSize),
 	}
 }
 
@@ -627,6 +698,7 @@ func (h *Handler) webdavBackupSave(w http.ResponseWriter, r *http.Request) {
 		ClearEncryptPassword bool   `json:"clearEncryptPassword"`
 		IntervalHours        int    `json:"intervalHours"`
 		KeepCount            int    `json:"keepCount"`
+		MonthlyLimitMB       *int   `json:"monthlyLimitMb"`
 	}
 	if err := decodeJSON(r.Body, &req); err != nil {
 		response.WriteJSON(w, response.ErrDefault("请求参数错误"))
@@ -644,6 +716,10 @@ func (h *Handler) webdavBackupSave(w http.ResponseWriter, r *http.Request) {
 			webdavConfigEncryptPassword: "",
 			webdavConfigInterval:        "0",
 			webdavConfigKeepCount:       strconv.Itoa(webdavDefaultKeepCount),
+			webdavConfigMonthlyLimitMB:  strconv.Itoa(webdavDefaultMonthlyLimitMB),
+			webdavConfigMonthKey:        "",
+			webdavConfigMonthBytes:      "0",
+			webdavConfigLastSize:        "0",
 			webdavConfigLastAt:          "0",
 			webdavConfigLastUpload:      "0",
 			webdavConfigLastError:       "",
@@ -670,7 +746,17 @@ func (h *Handler) webdavBackupSave(w http.ResponseWriter, r *http.Request) {
 		response.WriteJSON(w, response.ErrDefault(fmt.Sprintf("保留份数需在 1–%d 之间", webdavMaxKeepCount)))
 		return
 	}
-	if len(req.URL) > 512 || len(req.Username) > 255 || len(req.Password) > 255 || len(req.EncryptPassword) > 255 || len(req.AgeRecipients) > 4096 {
+	existing := h.gistConfig()
+	monthlyLimitMB := webdavMonthlyLimitMBFromConfig(existing)
+	if req.MonthlyLimitMB != nil {
+		v := *req.MonthlyLimitMB
+		if v < 0 || (v > 0 && (v < 10 || v > webdavMaxMonthlyLimitMB)) {
+			response.WriteJSON(w, response.ErrDefault(fmt.Sprintf("每月流量上限请填写 0（不限）或 10–%d MB", webdavMaxMonthlyLimitMB)))
+			return
+		}
+		monthlyLimitMB = v
+	}
+	if len(req.URL) > 512 || len(req.Username) > 255 || len(req.Password) > 255 || len(req.EncryptPassword) > 255 || len(req.AgeRecipients) > 32768 {
 		response.WriteJSON(w, response.ErrDefault("WebDAV 参数长度超限"))
 		return
 	}
@@ -685,7 +771,6 @@ func (h *Handler) webdavBackupSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	existing := h.gistConfig()
 	encryptMode := webdavEffectiveEncryptMode(existing)
 	if strings.TrimSpace(req.EncryptMode) != "" {
 		encryptMode, err = normalizeBackupEncryptMode(req.EncryptMode)
@@ -754,12 +839,13 @@ func (h *Handler) webdavBackupSave(w http.ResponseWriter, r *http.Request) {
 	prevDir, _ := normalizeWebDAVDir(existing[webdavConfigDir])
 	prevMode := webdavEffectiveEncryptMode(existing)
 	fields := map[string]string{
-		webdavConfigDir:           dir,
-		webdavConfigUsername:      effectiveUser,
-		webdavConfigEncryptMode:   encryptMode,
-		webdavConfigAgeRecipients: canonicalRecipients,
-		webdavConfigInterval:      strconv.Itoa(req.IntervalHours),
-		webdavConfigKeepCount:     strconv.Itoa(keepCount),
+		webdavConfigDir:            dir,
+		webdavConfigUsername:       effectiveUser,
+		webdavConfigEncryptMode:    encryptMode,
+		webdavConfigAgeRecipients:  canonicalRecipients,
+		webdavConfigInterval:       strconv.Itoa(req.IntervalHours),
+		webdavConfigKeepCount:      strconv.Itoa(keepCount),
+		webdavConfigMonthlyLimitMB: strconv.Itoa(monthlyLimitMB),
 	}
 	if normURL != "" {
 		fields[webdavConfigURL] = normURL

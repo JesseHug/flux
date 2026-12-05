@@ -182,9 +182,12 @@ func openBackupContent(content []byte, secret string) ([]byte, bool, error) {
 	if err != nil {
 		return nil, true, errText("age 解密失败：私钥或口令不匹配，或文件已损坏")
 	}
-	plain, err := io.ReadAll(io.LimitReader(dec, gistMaxBackupBytes*2))
+	plain, err := io.ReadAll(io.LimitReader(dec, gistMaxBackupBytes*2+1))
 	if err != nil {
 		return nil, true, errText("age 解密读取失败：私钥或口令不匹配，或文件已损坏")
+	}
+	if len(plain) > gistMaxBackupBytes*2 {
+		return nil, true, errText("备份文件解密后超过大小限制")
 	}
 	return plain, true, nil
 }

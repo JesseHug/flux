@@ -567,6 +567,10 @@ export interface WebDAVBackupStatus {
   lastUpload: number;
   lastFile: string;
   lastError: string;
+  monthlyLimitMb: number;
+  monthKey: string;
+  monthUploadedBytes: number;
+  lastSize: number;
 }
 export interface WebDAVBackupFile {
   name: string;
@@ -588,6 +592,7 @@ export const saveWebDAVBackup = (data: {
   clearEncryptPassword?: boolean;
   intervalHours: number;
   keepCount: number;
+  monthlyLimitMb?: number;
 }) => Network.post<WebDAVBackupStatus>("/backup/webdav/save", data);
 export const uploadWebDAVBackup = () =>
   Network.post<{

@@ -99,6 +99,7 @@ func TestSystemManagedConfigKeys(t *testing.T) {
 		"webdav_encrypt_mode", "webdav_age_recipients",
 		"webdav_encrypt_password", "webdav_interval_hours", "webdav_keep_count",
 		"webdav_last_at", "webdav_last_upload", "webdav_last_error", "webdav_last_hash", "webdav_last_file",
+		"webdav_monthly_limit_mb", "webdav_month_key", "webdav_month_bytes", "webdav_last_size",
 	} {
 		if !IsSystemManagedConfigKey(key) {
 			t.Fatalf("expected %s to be system managed", key)

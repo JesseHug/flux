@@ -224,6 +224,10 @@ async function answer(config: InternalAxiosRequestConfig) {
         lastUpload: 0,
         lastFile: "",
         lastError: "",
+        monthlyLimitMb: 500,
+        monthKey: "2026-12",
+        monthUploadedBytes: 0,
+        lastSize: 0,
       },
       ts: Date.now(),
     };

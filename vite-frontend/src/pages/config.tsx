@@ -1984,7 +1984,7 @@ export default function ConfigPage() {
               help={
                 importFileName
                   ? `已选择：${importFileName}`
-                  : `从备份文件恢复所选类型；已选 ${importTypes.length} / ${BACKUP_TYPE_VALUES.length}`
+                  : `从备份文件恢复所选类型（支持 .json / .json.age）；已选 ${importTypes.length} / ${BACKUP_TYPE_VALUES.length}`
               }
               label="导入数据"
             >
@@ -2215,6 +2215,7 @@ export default function ConfigPage() {
                       <div className="space-y-2">
                         <Textarea
                           aria-label="导出 age 公钥"
+                          maxRows={4}
                           minRows={2}
                           placeholder="age1pq1..."
                           value={exportAgeRecipients}
@@ -2327,6 +2328,7 @@ export default function ConfigPage() {
             >
               <Textarea
                 aria-label="导入解密私钥或口令"
+                maxRows={4}
                 minRows={2}
                 placeholder="AGE-SECRET-KEY-PQ-1... / AGE-SECRET-KEY-1... 或解密口令"
                 value={importDecryptSecret}

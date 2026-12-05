@@ -64,6 +64,10 @@ var systemManagedConfigKeys = map[string]struct{}{
 	"webdav_last_error":       {},
 	"webdav_last_hash":        {},
 	"webdav_last_file":        {},
+	"webdav_monthly_limit_mb": {},
+	"webdav_month_key":        {},
+	"webdav_month_bytes":      {},
+	"webdav_last_size":        {},
 }
 
 func PolicyForConfig(name string) ConfigAccessPolicy {
