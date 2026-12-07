@@ -74,6 +74,9 @@ type Handler struct {
 	notifier      *notifier
 	bestExit      *bestExitManager
 	subOnlineIPs  *subOnlineIPStore
+
+	entryFailoverLocks  [32]sync.Mutex
+	entryFailoverStates sync.Map
 }
 
 const monitorTunnelQualityEnabledConfigKey = "monitor_tunnel_quality_enabled"
@@ -368,6 +371,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/speed-limit/delete", h.speedLimitDelete)
 	mux.HandleFunc("/api/v1/tunnel/user/tunnel", h.userTunnelVisibleList)
 	mux.HandleFunc("/api/v1/tunnel/user/list", h.userTunnelList)
+	mux.HandleFunc("/api/v1/tunnel/entry-failover/get", h.tunnelEntryFailoverGet)
+	mux.HandleFunc("/api/v1/tunnel/entry-failover/save", h.tunnelEntryFailoverSave)
 	mux.HandleFunc("/api/v1/group/tunnel/list", h.tunnelGroupList)
 	mux.HandleFunc("/api/v1/group/tunnel/create", h.groupTunnelCreate)
 	mux.HandleFunc("/api/v1/group/tunnel/update", h.groupTunnelUpdate)

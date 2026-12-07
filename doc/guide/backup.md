@@ -53,6 +53,7 @@
 ## 不包含的内容
 
 - Telegram Bot Token 和 Webhook 地址
+- 隧道 [入口自动切换](./forward.md#入口自动切换) 的 Cloudflare DNS 配置与 API Token（恢复隧道备份后会自动解绑，需重新启用）
 - [通行证密钥](./passkey.md)：用 JSON 迁移后，用户需要用密码登录再重新绑定
 - 延迟和监控的历史数据
 

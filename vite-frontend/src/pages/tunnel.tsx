@@ -99,6 +99,7 @@ import {
   DeleteTunnelModal,
 } from "@/pages/tunnel/delete-modals";
 import { TunnelDiagnosisModal } from "@/pages/tunnel/diagnosis-modal";
+import { EntryFailoverModal } from "@/pages/tunnel/entry-failover-modal";
 
 // A revisit shows the last data at once and reloads in the background.
 const PAGE = "tunnel";
@@ -121,6 +122,9 @@ export default function TunnelPage({
     "",
   );
   const [sheetTunnelId, setSheetTunnelId] = useState<number | null>(null);
+  const [entryFailoverTunnelId, setEntryFailoverTunnelId] = useState<
+    number | null
+  >(null);
 
   // 模态框状态
   const [modalOpen, setModalOpen] = useState(false);
@@ -1641,6 +1645,11 @@ export default function TunnelPage({
                   onPress: () => handleDiagnose(sheetTunnel),
                 },
                 {
+                  key: "entry-failover",
+                  label: "入口自动切换",
+                  onPress: () => setEntryFailoverTunnelId(sheetTunnel.id),
+                },
+                {
                   key: "delete",
                   label: "删除",
                   color: "danger" as const,
@@ -1699,6 +1708,13 @@ export default function TunnelPage({
           </div>
         )}
       </ActionSheet>
+      {entryFailoverTunnelId !== null && (
+        <EntryFailoverModal
+          key={entryFailoverTunnelId}
+          tunnelId={entryFailoverTunnelId}
+          onClose={() => setEntryFailoverTunnelId(null)}
+        />
+      )}
       {/* 新增/编辑模态框 */}
       <TunnelFormModal
         errors={errors}

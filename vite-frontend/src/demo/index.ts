@@ -188,6 +188,9 @@ async function answer(config: InternalAxiosRequestConfig) {
       delta,
     );
   }
+  if (bare === "tunnel/entry-failover/get") {
+    return { code: 0, msg: "", data: { enabled: false }, ts: Date.now() };
+  }
   if (bare === "api-token/list") {
     return { code: 0, msg: "操作成功", data: [], ts: Date.now() };
   }
