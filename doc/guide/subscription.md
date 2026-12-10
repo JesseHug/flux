@@ -51,15 +51,16 @@
 
 | 订阅格式 | 不包含 |
 |----------|--------|
-| Clash / Mihomo | XHTTP、Snell（v4+）、NaïveProxy |
+| Clash / Mihomo | NaïveProxy |
+| Stash | XHTTP、Snell（v4–v6）、NaïveProxy |
 | sing-box | XHTTP、VLESS Encryption、Mieru；Snell 只给 1.14 及以上的客户端 |
-| Shadowrocket | XHTTP、Snell、NaïveProxy、WireGuard、VLESS Encryption、Mieru |
+| Shadowrocket | XHTTP、Snell（v4–v6）、NaïveProxy、WireGuard、VLESS Encryption、Mieru |
 | Loon | TUIC、gRPC、XHTTP、Snell、NaïveProxy、WireGuard、VLESS Encryption、Mieru |
 | Quantumult X | Hysteria2、TUIC、gRPC、XHTTP、ShadowTLS、Snell、NaïveProxy、WireGuard、VLESS Encryption、Mieru |
 | 通用 base64 | Snell、HTTP 代理 |
 | Surge | Mieru、NaïveProxy、WireGuard、无 TLS 的 VLESS gRPC（VLESS 其余传输、Reality、Encryption、XHTTP 需 Surge 6+） |
 
-Snell 只在 Surge 和 sing-box 1.14+ 的订阅里，原因见 [Snell 用哪个内核 - 客户端和出站](./kernels.md#客户端和出站)。
+Snell 在 Surge、Clash / Mihomo 与 sing-box 1.14+ 的订阅里，原因见 [Snell 用哪个内核 - 客户端和出站](./kernels.md#客户端和出站)。
 
 ## 其他
 

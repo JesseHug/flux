@@ -4,6 +4,22 @@
 
 完整的提交记录见 [GitHub Releases](https://github.com/JesseHug/flux/releases)。
 
+## 3.6.13
+
+2026-12-10
+
+- **新增 SAO 视界（`SAO Vision`）主题**：
+  - 支持浅/深模式与默认蓝/紫韵双配色切换、集群矩阵翻转视图、双层节点卡片、雷达与状态微图，以及移动端完整适配；灵感参考与致谢 [WAOR/CFSM-SAO](https://github.com/WAOR/CFSM-SAO)
+- **Mihomo 订阅支持导出 VLESS XHTTP 与 Snell v1–v6**：
+  - Clash / Mihomo 订阅与导入节点现支持导出 VLESS XHTTP（`network: xhttp` + `xhttp-opts`）以及 Snell v1–v6（含 Snell v6 `mode: unshaped` 与 ShadowTLS `obfs-opts`）；Stash 与 Shadowrocket 仍保持跳过 XHTTP 和 Snell v4–v6，避免客户端导入失败（见 [内核与协议](./guide/kernels.md#客户端和出站)、[订阅](./guide/subscription.md#各格式不包含的协议)）
+- **按服务器可用端口范围自动分配入站端口**：
+  - 创建或编辑托管入站留空端口时，后端改为在节点配置的端口范围（支持单端口、区间与逗号组合）内避开已占用端口随机分配（优先 `>= 1024`，再回退 `< 1024`；空范围仍默认 `20000–59999`，范围无效或耗尽时给出明确提示）；入站表单同步动态展示节点可用端口范围占位提示，并在手动填写超出范围端口时给出非阻断告警
+- **GOST 节点 Agent 稳定性修复**：
+  - 修复 `mtcp` / `mtls` / `mws` 多路复用拨号器按 `Host` 分桶键与并发重连竞态问题
+  - 所有 TCP 监听器与默认路由显式关闭 Go 1.25 默认启用的 MPTCP（`SetMultipathTCP(false)`），避免部分网络环境下连接异常
+  - `listener/tls` 改为异步并发握手，防止慢速或挂起的 TCP 客户端阻塞后续正常 TLS 建连
+- **升级**：升级面板即可使用 SAO 视界主题、Mihomo XHTTP / Snell v1–v6 导出与按服务器端口范围自动分配入站端口；**如需获得 GOST 多路复用重连、MPTCP 关闭与异步 TLS 握手修复，建议同步升级节点 `flux-agent` 到 `3.6.13`**（未升级的旧版 Agent 仍可正常运行）
+
 ## 3.6.12
 
 2026-12-07

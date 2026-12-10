@@ -574,7 +574,7 @@ func clashTemplateProfile(content string, endpoints []Endpoint, slot string, opt
 	if slot == TemplateShadowrocket {
 		proxies, names = shadowrocketProxies(endpoints)
 	} else {
-		proxies, names, chainGroupNodes, hidden = clashTemplateProxies(endpoints, opts.ChainHideRelays, opts)
+		proxies, names, chainGroupNodes, hidden = clashTemplateProxies(endpoints, opts.ChainHideRelays, opts, slot == TemplateStash)
 	}
 	if opts.NodeOnly {
 		return marshalYAML(yamlNode{
@@ -682,11 +682,14 @@ func expandsAnchor(groups *yaml.Node, names []string, types map[string]string) b
 // clashTemplateProxies renders Mihomo / Stash proxies, with the chain
 // groups when the chain applies; names are the nodes groups list, and
 // hidden is set when relay nodes were left out of them.
-func clashTemplateProxies(endpoints []Endpoint, hideRelays bool, opts SubOptions) (proxies []interface{}, names []string, chainNodes []interface{}, hidden bool) {
+func clashTemplateProxies(endpoints []Endpoint, hideRelays bool, opts SubOptions, stash bool) (proxies []interface{}, names []string, chainNodes []interface{}, hidden bool) {
 	var rendered []Endpoint
 	var nodes []yamlNode
 	for _, e := range endpoints {
 		if p, ok := ClashProxy(e); ok {
+			if stash && stashSkips(Proxy(yamlToMap(p))) {
+				continue
+			}
 			rendered = append(rendered, e)
 			nodes = append(nodes, p)
 		}

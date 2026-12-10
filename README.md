@@ -36,6 +36,7 @@ agent：在面板 **服务器** 页新建服务器，复制生成的安装命令
 - [Sagit-chu/flvx](https://github.com/Sagit-chu/flvx)
 - [bqlpfy/flux-panel](https://github.com/bqlpfy/flux-panel)
 - [howbit/stardew-monitor](https://github.com/howbit/stardew-monitor)（星露谷主题灵感参考）
+- [WAOR/CFSM-SAO](https://github.com/WAOR/CFSM-SAO)（SAO 视界主题灵感参考）
 
 ## 免责声明
 
