@@ -1,0 +1,487 @@
+/* FLUX SAO Vision Theme — ported from CFSM-SAO under data-flux-theme="sao" */
+
+:root[data-flux-theme="sao"] {
+  --sao-bg-0: #f4f5f7;
+  --sao-chassis-bg: #eaecf0;
+  --sao-card-bg: #ffffff;
+  --sao-card-hover: #f9fafb;
+  --sao-inset-bg: #f4f5f7;
+  --sao-border: rgba(24, 24, 27, 0.08);
+  --sao-border-strong: rgba(24, 24, 27, 0.16);
+  --sao-text-primary: #18181b;
+  --sao-text-secondary: #52525b;
+  --sao-text-tertiary: #71717a;
+  --sao-progress-track: #e4e4e7;
+  --sao-shadow: 0 2px 10px -3px rgba(0, 0, 0, 0.06);
+  --sao-shadow-hover: 0 12px 26px -8px rgba(0, 0, 0, 0.1);
+  --sao-glass-top: rgba(255, 255, 255, 0.62);
+  --sao-glass-top-hover: rgba(255, 255, 255, 0.8);
+  --sao-glass-border: rgba(255, 255, 255, 0.85);
+  --sao-glass-bottom-tile: rgba(255, 255, 255, 0.44);
+  --sao-top-specular: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+
+  /* Palette 1 Default: 云雾抹茶 (aurora) — unified calming matcha greens */
+  --sao-accent: #58a021;
+  --sao-accent-hover: #488819;
+  --sao-accent-surface: rgba(88, 160, 33, 0.12);
+  --sao-accent-border: rgba(88, 160, 33, 0.34);
+  --sao-accent-text: #3d6e15;
+  --sao-accent-contrast: #ffffff;
+
+  --sao-mode-pill-bg: rgba(88, 160, 33, 0.12);
+  --sao-mode-pill-border: rgba(88, 160, 33, 0.32);
+  --sao-mode-pill-fg: #3d6e15;
+
+  --sao-metric-nodes: #58a021;
+  --sao-metric-inbounds: #4f8f1c;
+  --sao-metric-relays: #68bb1e;
+  --sao-metric-subs: #3d8b40;
+
+  --sao-bar-cpu: #58a021;
+  --sao-bar-mem: #4f8f1c;
+  --sao-bar-disk: #68bb1e;
+
+  --sao-tx: #58a021;
+  --sao-rx: #2f9e65;
+
+  --sao-matrix-empty: rgba(24, 24, 27, 0.07);
+  --sao-matrix-idle: #bbf7d0;
+  --sao-matrix-active: #58a021;
+  --sao-matrix-high: #365314;
+
+  --sao-greeting-color: #4f8f1c;
+}
+
+:root[data-flux-theme="sao"].dark {
+  --sao-bg-0: #09090b;
+  --sao-chassis-bg: #121214;
+  --sao-card-bg: #1c1c1f;
+  --sao-card-hover: #252529;
+  --sao-inset-bg: #141417;
+  --sao-border: rgba(255, 255, 255, 0.08);
+  --sao-border-strong: rgba(255, 255, 255, 0.18);
+  --sao-text-primary: #f4f4f5;
+  --sao-text-secondary: #a1a1aa;
+  --sao-text-tertiary: #71717a;
+  --sao-progress-track: #27272a;
+  --sao-shadow: 0 8px 32px -8px rgba(0, 0, 0, 0.58);
+  --sao-shadow-hover: 0 14px 34px -6px rgba(0, 0, 0, 0.72);
+  --sao-glass-top: rgba(33, 33, 38, 0.8);
+  --sao-glass-top-hover: rgba(40, 40, 46, 0.88);
+  --sao-glass-border: rgba(255, 255, 255, 0.09);
+  --sao-glass-bottom-tile: rgba(255, 255, 255, 0.04);
+  --sao-top-specular: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+
+  --sao-accent: #82dd2d;
+  --sao-accent-hover: #9bf043;
+  --sao-accent-surface: rgba(130, 221, 45, 0.16);
+  --sao-accent-border: rgba(130, 221, 45, 0.42);
+  --sao-accent-text: #b9ff66;
+  --sao-accent-contrast: #121214;
+
+  --sao-mode-pill-bg: rgba(130, 221, 45, 0.16);
+  --sao-mode-pill-border: rgba(130, 221, 45, 0.36);
+  --sao-mode-pill-fg: #b9ff66;
+
+  --sao-metric-nodes: #82dd2d;
+  --sao-metric-inbounds: #a3e635;
+  --sao-metric-relays: #4ade80;
+  --sao-metric-subs: #86efac;
+
+  --sao-bar-cpu: #82dd2d;
+  --sao-bar-mem: #4ade80;
+  --sao-bar-disk: #a3e635;
+
+  --sao-tx: #82dd2d;
+  --sao-rx: #4ade80;
+
+  --sao-matrix-empty: rgba(255, 255, 255, 0.06);
+  --sao-matrix-idle: #2d5a27;
+  --sao-matrix-active: #82dd2d;
+  --sao-matrix-high: #4ade80;
+
+  --sao-greeting-color: #82dd2d;
+}
+
+/* Palette 2: 经典标准 (default) — Lumina multi-color semantic telemetry + Azure accent */
+:root[data-flux-theme="sao"][data-sao-palette="default"] {
+  --sao-accent: #2563eb;
+  --sao-accent-hover: #1d4ed8;
+  --sao-accent-surface: rgba(24, 24, 27, 0.06);
+  --sao-accent-border: rgba(24, 24, 27, 0.14);
+  --sao-accent-text: #3f3f46;
+  --sao-accent-contrast: #ffffff;
+  --primary: #2563eb;
+  --primary-foreground: #ffffff;
+  --primary-50: #eff6ff;
+  --primary-100: #dbeafe;
+  --primary-200: #bfdbfe;
+  --primary-300: #93c5fd;
+  --primary-400: #60a5fa;
+  --primary-500: #3b82f6;
+  --primary-600: #2563eb;
+  --primary-700: #1d4ed8;
+  --primary-800: #1e40af;
+  --primary-900: #1e3a8a;
+  --ring: rgba(37, 99, 235, 0.38);
+
+  --sao-mode-pill-bg: rgba(59, 130, 246, 0.12);
+  --sao-mode-pill-border: rgba(59, 130, 246, 0.32);
+  --sao-mode-pill-fg: #2563eb;
+
+  --sao-metric-nodes: #10b981;
+  --sao-metric-inbounds: #f59e0b;
+  --sao-metric-relays: #0ea5e9;
+  --sao-metric-subs: #3b82f6;
+
+  --sao-bar-cpu: #3b82f6;
+  --sao-bar-mem: #10b981;
+  --sao-bar-disk: #f59e0b;
+
+  --sao-tx: #3b82f6;
+  --sao-rx: #10b981;
+
+  --sao-matrix-idle: #a7f3d0;
+  --sao-matrix-active: #10b981;
+  --sao-matrix-high: #f59e0b;
+
+  --sao-greeting-color: #6366f1;
+}
+
+:root[data-flux-theme="sao"].dark[data-sao-palette="default"] {
+  --sao-accent: #3b82f6;
+  --sao-accent-hover: #60a5fa;
+  --sao-accent-surface: rgba(255, 255, 255, 0.08);
+  --sao-accent-border: rgba(255, 255, 255, 0.16);
+  --sao-accent-text: #d4d4d8;
+  --sao-accent-contrast: #ffffff;
+  --primary: #3b82f6;
+  --primary-foreground: #ffffff;
+  --primary-50: #172554;
+  --primary-100: #1e3a8a;
+  --primary-200: #1e40af;
+  --primary-300: #1d4ed8;
+  --primary-400: #2563eb;
+  --primary-500: #3b82f6;
+  --primary-600: #60a5fa;
+  --primary-700: #93c5fd;
+  --primary-800: #bfdbfe;
+  --primary-900: #dbeafe;
+  --ring: rgba(59, 130, 246, 0.45);
+
+  --sao-mode-pill-bg: rgba(56, 189, 248, 0.16);
+  --sao-mode-pill-border: rgba(56, 189, 248, 0.35);
+  --sao-mode-pill-fg: #38bdf8;
+
+  --sao-metric-nodes: #10b981;
+  --sao-metric-inbounds: #f59e0b;
+  --sao-metric-relays: #38bdf8;
+  --sao-metric-subs: #60a5fa;
+
+  --sao-bar-cpu: #60a5fa;
+  --sao-bar-mem: #34d399;
+  --sao-bar-disk: #fbbf24;
+
+  --sao-tx: #38bdf8;
+  --sao-rx: #10b981;
+
+  --sao-matrix-idle: #065f46;
+  --sao-matrix-active: #10b981;
+  --sao-matrix-high: #f59e0b;
+
+  --sao-greeting-color: #818cf8;
+}
+
+:root[data-flux-theme="sao"] body {
+  background-color: var(--sao-bg-0);
+  color: var(--sao-text-primary);
+}
+
+:root[data-flux-theme="sao"] ::selection {
+  background-color: var(--sao-accent);
+  color: var(--sao-accent-contrast);
+}
+
+/* Dark aurora brand highlight in sidebar matching CFSM-SAO nav title */
+:root[data-flux-theme="sao"].dark[data-sao-palette="aurora"] .sao-brand-title {
+  color: #82dd2d;
+}
+
+/* Recessed outer chassis container matching CFSM-SAO */
+.sao-chassis {
+  background-color: var(--sao-chassis-bg);
+  border: 1px solid var(--sao-border);
+  border-radius: 20px;
+  box-shadow: var(--sao-shadow);
+}
+
+/* Inner crisp stat & cluster surfaces */
+.sao-stat-card {
+  background-color: var(--sao-card-bg);
+  border: 1px solid var(--sao-border);
+  border-radius: 14px;
+  transition:
+    transform 180ms cubic-bezier(0.32, 0.72, 0, 1),
+    border-color 180ms ease,
+    background-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.sao-stat-card:hover {
+  border-color: var(--sao-border-strong);
+  background-color: var(--sao-card-hover);
+  box-shadow: var(--sao-shadow-hover);
+  transform: translateY(-2px);
+}
+
+.sao-inset {
+  background-color: var(--sao-inset-bg);
+  border: 1px solid var(--sao-border);
+  border-radius: 10px;
+}
+
+/* Pill badge matching SAO overview kickers */
+.sao-pill-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+  border: 1px solid var(--sao-accent-border);
+  background-color: var(--sao-accent-surface);
+  color: var(--sao-accent-text);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  padding: 4px 10px;
+}
+
+.sao-mode-pill {
+  border: 1px solid var(--sao-mode-pill-border);
+  background-color: var(--sao-mode-pill-bg);
+  color: var(--sao-mode-pill-fg);
+}
+
+/* Tinted HUD icon box per metric tile */
+.sao-icon-hud {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  flex-shrink: 0;
+  color: var(--tile-color, var(--sao-accent));
+  background: color-mix(in srgb, var(--tile-color, var(--sao-accent)) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tile-color, var(--sao-accent)) 28%, transparent);
+}
+
+:root[data-flux-theme="sao"].dark .sao-icon-hud {
+  background: color-mix(in srgb, var(--tile-color, var(--sao-accent)) 18%, rgba(0, 0, 0, 0.42));
+  border-color: color-mix(in srgb, var(--tile-color, var(--sao-accent)) 36%, transparent);
+}
+
+.sao-ip-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+
+.sao-greeting-accent {
+  display: inline-block;
+  font-weight: 800;
+  color: var(--sao-greeting-color);
+}
+
+/* 3D Flipping Cluster Status Card */
+.sao-cluster-flip-scene {
+  perspective: 1400px;
+}
+
+.sao-cluster-flip-inner {
+  position: relative;
+  display: grid;
+  transform-style: preserve-3d;
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sao-cluster-flip-inner.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.sao-cluster-face {
+  grid-area: 1 / 1;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.sao-cluster-face-back {
+  transform: rotateY(180deg);
+}
+
+/* 20x5 Cluster Rack Matrix */
+.sao-matrix-grid {
+  display: grid;
+  grid-template-columns: repeat(20, minmax(0, 1fr));
+  gap: 5px;
+}
+
+@media (max-width: 639px) {
+  .sao-matrix-grid {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    gap: 4px;
+  }
+}
+
+.sao-matrix-cell {
+  aspect-ratio: 1 / 1.15;
+  border-radius: 4px;
+  transition:
+    transform 150ms ease,
+    opacity 200ms ease,
+    background-color 200ms ease;
+}
+
+.sao-matrix-cell:hover,
+.sao-matrix-cell:focus-visible {
+  transform: scale(1.16);
+  z-index: 2;
+}
+
+@keyframes sao-scan-pulse {
+  0% {
+    opacity: 0.35;
+    transform: scale(0.92);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.sao-matrix-cell.is-boot-scan {
+  animation: sao-scan-pulse 420ms ease-out both;
+}
+
+/* Double-deck frosted server card (outer chassis 16px, padding 6px, inner top 10px) */
+.sao-layered-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 16px;
+  border: 1px solid var(--sao-border);
+  background: var(--sao-chassis-bg);
+  box-shadow: var(--sao-shadow);
+  transition:
+    transform 180ms cubic-bezier(0.32, 0.72, 0, 1),
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.sao-layered-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--sao-border-strong);
+  box-shadow: var(--sao-shadow-hover);
+}
+
+.sao-layered-card.is-offline {
+  opacity: 0.7;
+  filter: grayscale(0.85);
+}
+
+.sao-layered-top {
+  border-radius: 10px;
+  border: 1px solid var(--sao-glass-border);
+  background: var(--sao-glass-top);
+  box-shadow: var(--sao-top-specular);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  padding: 15px 15px 13px;
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease;
+}
+
+.sao-layered-card:hover .sao-layered-top {
+  background: var(--sao-glass-top-hover);
+}
+
+.sao-layered-bottom {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.sao-layered-tile {
+  border-radius: 10px;
+  border: 1px solid var(--sao-border);
+  background: var(--sao-glass-bottom-tile);
+  padding: 7px 10px;
+}
+
+/* Skin FLUX shared surfaces & sidebar when sao theme is active */
+:root[data-flux-theme="sao"] [data-slot="card"]:not(.sao-chassis),
+:root[data-flux-theme="sao"] [data-slot="dialog-content"] {
+  background-color: var(--sao-card-bg);
+  border: 1px solid var(--sao-border);
+  border-radius: 14px;
+  box-shadow: var(--sao-shadow);
+}
+
+:root[data-flux-theme="sao"] aside.sao-sidebar {
+  background-color: var(--sao-chassis-bg);
+  border-right: 1px solid var(--sao-border);
+}
+
+:root[data-flux-theme="sao"] header.sao-mobile-header,
+:root[data-flux-theme="sao"] nav.sao-mobile-tabbar {
+  background-color: var(--sao-chassis-bg);
+  border-color: var(--sao-border);
+}
+
+:root[data-flux-theme="sao"] [data-slot="button"] {
+  transition:
+    transform 120ms ease,
+    background-color 150ms ease,
+    opacity 150ms ease;
+}
+
+:root[data-flux-theme="sao"] [data-slot="button"]:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+:root[data-flux-theme="sao"] ::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+:root[data-flux-theme="sao"] ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+:root[data-flux-theme="sao"] ::-webkit-scrollbar-thumb {
+  background: var(--sao-border-strong);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  border-radius: 999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sao-cluster-flip-inner {
+    transition: none;
+  }
+  .sao-matrix-cell.is-boot-scan {
+    animation: none;
+  }
+}

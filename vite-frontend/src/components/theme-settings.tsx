@@ -23,6 +23,13 @@ import {
   type AudioEnginePref,
   type WeatherMode,
 } from "@/themes/stardew/assets";
+import {
+  SAO_PALETTES,
+  useSaoEnv,
+  type SaoClusterView,
+  type SaoMicroVisualMode,
+  type SaoNodeViewMode,
+} from "@/themes/sao/env-context";
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
@@ -53,6 +60,23 @@ const AUDIO_OPTIONS: Array<{ value: AudioEnginePref; label: string }> = [
   { value: "synth", label: "仅使用内置 16-bit 合成器" },
 ];
 
+const SAO_CLUSTER_OPTIONS: Array<{ value: SaoClusterView; label: string }> = [
+  { value: "matrix", label: "SAO 方格矩阵" },
+  { value: "trend", label: "SAO 趋势大盘" },
+];
+
+const SAO_VISUAL_OPTIONS: Array<{ value: SaoMicroVisualMode; label: string }> =
+  [
+    { value: "dynamic", label: "动态实时（随指标变化）" },
+    { value: "static", label: "静态均衡（优雅占位）" },
+  ];
+
+const SAO_NODE_VIEW_OPTIONS: Array<{ value: SaoNodeViewMode; label: string }> =
+  [
+    { value: "card", label: "SAO 双层底座卡片" },
+    { value: "list", label: "紧凑单栏列表" },
+  ];
+
 // ─── Component ──────────────────────────────────────────────────────────────
 
 export const ThemeSettings: React.FC = () => {
@@ -75,6 +99,18 @@ export const ThemeSettings: React.FC = () => {
     setAudioEnginePref,
     setCustomAssetBaseUrl,
   } = useStardewEnv();
+  const {
+    palette: saoPalette,
+    clusterView: saoClusterView,
+    microVisualMode: saoVisualMode,
+    nodeViewMode: saoNodeView,
+    greetingName: saoGreetingName,
+    setPalette: setSaoPalette,
+    setClusterView: setSaoClusterView,
+    setMicroVisualMode: setSaoVisualMode,
+    setNodeViewMode: setSaoNodeView,
+    setGreetingName: setSaoGreetingName,
+  } = useSaoEnv();
 
   const handleModeChange = (m: ThemeMode) => {
     setMode(m);
@@ -277,6 +313,132 @@ export const ThemeSettings: React.FC = () => {
               value={customAssetBaseUrl}
               variant="bordered"
               onChange={(e) => setCustomAssetBaseUrl(e.target.value)}
+            />
+          </div>
+        )}
+
+        {/* ── SAO Vision Preferences ─────────────────────────── */}
+        {activeThemeId === "sao" && (
+          <div className="mt-5 space-y-4 rounded-lg border border-divider bg-default-50 p-4">
+            <div className="text-sm font-semibold">SAO 视界偏好</div>
+
+            <div className="space-y-2">
+              <span className="block text-xs text-default-500">
+                配色方案（单向联动集群矩阵与强调色）
+              </span>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {SAO_PALETTES.map((opt) => {
+                  const active = saoPalette === opt.id;
+
+                  return (
+                    <button
+                      key={opt.id}
+                      className={`flex items-center gap-3 rounded-lg border p-3 text-left transition-colors ${
+                        active
+                          ? "border-primary bg-primary/10"
+                          : "border-divider bg-background hover:bg-default-100"
+                      }`}
+                      type="button"
+                      onClick={() => setSaoPalette(opt.id)}
+                    >
+                      <span className="flex shrink-0 items-center -space-x-1">
+                        {opt.swatches.map((swatch) => (
+                          <span
+                            key={swatch}
+                            className="h-3.5 w-3.5 rounded-full border border-background"
+                            style={{ backgroundColor: swatch }}
+                          />
+                        ))}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-xs font-semibold text-foreground">
+                          {opt.name}
+                        </span>
+                        <span className="block truncate text-[10px] text-default-400">
+                          {opt.desc}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="space-y-1.5">
+                <span className="block text-xs text-default-500">
+                  集群状态默认视图
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {SAO_CLUSTER_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                        saoClusterView === opt.value
+                          ? "bg-primary text-primary-foreground"
+                          : "border border-divider bg-background text-default-600 hover:bg-default-100"
+                      }`}
+                      type="button"
+                      onClick={() => setSaoClusterView(opt.value)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="block text-xs text-default-500">
+                  指标卡微图动效
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {SAO_VISUAL_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                        saoVisualMode === opt.value
+                          ? "bg-primary text-primary-foreground"
+                          : "border border-divider bg-background text-default-600 hover:bg-default-100"
+                      }`}
+                      type="button"
+                      onClick={() => setSaoVisualMode(opt.value)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="block text-xs text-default-500">
+                  服务器展示形态
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {SAO_NODE_VIEW_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                        saoNodeView === opt.value
+                          ? "bg-primary text-primary-foreground"
+                          : "border border-divider bg-background text-default-600 hover:bg-default-100"
+                      }`}
+                      type="button"
+                      onClick={() => setSaoNodeView(opt.value)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <Input
+              label="概览页问候昵称"
+              placeholder="FLUX Admin"
+              size="sm"
+              value={saoGreetingName}
+              variant="bordered"
+              onChange={(e) => setSaoGreetingName(e.target.value)}
             />
           </div>
         )}

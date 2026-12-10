@@ -94,8 +94,17 @@
           var rawTheme = localStorage.getItem('flux:active-theme') ?? localStorage.getItem('flyx:active-theme') ?? localStorage.getItem('flvx:active-theme');
           if (rawTheme) savedTheme = rawTheme;
         } catch (_) {}
-        if (savedTheme === 'stardew') {
-          document.documentElement.setAttribute('data-flux-theme', 'stardew');
+        if (savedTheme === 'stardew' || savedTheme === 'sao') {
+          document.documentElement.setAttribute('data-flux-theme', savedTheme);
+        }
+        if (savedTheme === 'sao') {
+          try {
+            var rawSaoPalette = localStorage.getItem('flux:sao:palette');
+            var savedSaoPalette = rawSaoPalette === 'default' ? 'default' : 'aurora';
+            document.documentElement.setAttribute('data-sao-palette', savedSaoPalette);
+          } catch (_) {
+            document.documentElement.setAttribute('data-sao-palette', 'aurora');
+          }
         }
 
         var savedMode = '';
@@ -192,6 +201,18 @@
       html.dark[data-flux-theme="stardew"] #root {
         background-color: #0c1926;
         color: #f6eedf;
+      }
+
+      html[data-flux-theme="sao"] body,
+      html[data-flux-theme="sao"] #root {
+        background-color: #f4f5f7;
+        color: #18181b;
+      }
+
+      html.dark[data-flux-theme="sao"] body,
+      html.dark[data-flux-theme="sao"] #root {
+        background-color: #09090b;
+        color: #f4f4f5;
       }
       
       #root {

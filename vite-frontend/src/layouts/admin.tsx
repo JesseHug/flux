@@ -29,6 +29,7 @@ import { getAdminFlag } from "@/utils/session";
 import { useHasMySubscriptions } from "@/hooks/use-has-my-subscriptions";
 import { useThemeContext } from "@/themes/context";
 import { StardewSidebarControls } from "@/themes/stardew/components/mini-controls";
+import { SaoSidebarControls } from "@/themes/sao/components/sao-controls";
 
 interface MenuItem {
   path: string;
@@ -63,6 +64,7 @@ export default function AdminLayout({
   const collapsed = !isMobile && isCollapsed;
   const { activeThemeId } = useThemeContext();
   const isStardew = activeThemeId === "stardew";
+  const isSao = activeThemeId === "sao";
   const isStardewHeroRoute =
     isStardew &&
     (location.pathname === "/dashboard" || location.pathname === "/node");
@@ -278,7 +280,13 @@ export default function AdminLayout({
         ${isMobile ? "fixed top-0 left-0 h-screen" : "relative h-full"}
         ${isMobile && !mobileMenuVisible ? "-translate-x-full" : "translate-x-0"}
         ${isMobile ? "w-60" : collapsed ? "w-16" : "w-56"}
-        ${isStardew ? "stardew-sidebar" : "border-r border-divider bg-background"}
+        ${
+          isStardew
+            ? "stardew-sidebar"
+            : isSao
+              ? "sao-sidebar"
+              : "border-r border-divider bg-background"
+        }
         z-50 flex flex-shrink-0 flex-col
         transition-[width,transform] duration-200`}
       >
@@ -288,7 +296,11 @@ export default function AdminLayout({
         >
           <BrandLogo className="h-6 w-6 flex-shrink-0" size={24} />
           {!collapsed && (
-            <span className="ml-2.5 truncate text-[15px] font-semibold text-foreground">
+            <span
+              className={`ml-2.5 truncate text-[15px] font-semibold text-foreground ${
+                isSao ? "sao-brand-title" : ""
+              }`}
+            >
               {siteConfig.name}
             </span>
           )}
@@ -350,11 +362,12 @@ export default function AdminLayout({
           </ul>
         </nav>
 
-        {/* 底部：星露谷配乐、账号、退出、版本和折叠 */}
+        {/* 底部：主题快捷控、账号、退出、版本和折叠 */}
         <div className="mt-auto flex flex-shrink-0 flex-col gap-1 overflow-hidden whitespace-nowrap px-3 py-3">
           {isStardew && !isMobile && (
             <StardewSidebarControls collapsed={collapsed} />
           )}
+          {isSao && !isMobile && <SaoSidebarControls collapsed={collapsed} />}
           {!isMobile &&
             [
               // Password, passkeys and GitHub live on the account page.
@@ -437,7 +450,7 @@ export default function AdminLayout({
             className={
               isStardewHeroRoute
                 ? "h-full w-full"
-                : isStardew
+                : isStardew || isSao
                   ? "mx-auto h-full w-full max-w-[1440px]"
                   : "mx-auto h-full w-full max-w-6xl"
             }

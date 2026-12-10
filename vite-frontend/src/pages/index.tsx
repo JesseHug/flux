@@ -34,6 +34,7 @@ import {
   type SceneKey,
   type Season,
 } from "@/themes/stardew/assets";
+import { SaoMobileControls } from "@/themes/sao/components/sao-controls";
 
 interface LoginForm {
   username: string;
@@ -61,6 +62,7 @@ export default function IndexPage() {
     useStardewEnv();
   const { playing, togglePlay } = useStardewAudio();
   const isStardew = activeThemeId === "stardew";
+  const isSao = activeThemeId === "sao";
   const isNight = effectiveMode === "dark";
   const stardewScene: SceneKey = `${effectiveSeason}-${isNight ? "night" : "day"}`;
   const stardewBgUrl = landscapeUrl(stardewScene, customAssetBaseUrl);
@@ -307,13 +309,20 @@ export default function IndexPage() {
           </div>
         </>
       )}
+      {isSao && (
+        <div className="absolute right-4 top-4 z-20">
+          <SaoMobileControls />
+        </div>
+      )}
       <section className="flex flex-col items-center justify-center flex-1 w-full p-4 relative z-10">
         <div className="w-full max-w-[380px] px-4 sm:px-0">
           <Card
             className={
               isStardew
                 ? "stardew-wood-frame w-full p-2"
-                : "w-full border-0 bg-transparent p-0"
+                : isSao
+                  ? "sao-chassis w-full p-2"
+                  : "w-full border-0 bg-transparent p-0"
             }
           >
             <CardHeader className="pb-0 pt-6 px-6 flex-col items-center">

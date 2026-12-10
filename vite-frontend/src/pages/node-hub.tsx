@@ -36,6 +36,7 @@ function readTab(): NodeTab {
 export default function NodeHubPage() {
   const { activeThemeId } = useThemeContext();
   const isStardew = activeThemeId === "stardew";
+  const isSao = activeThemeId === "sao";
   const location = useLocation();
   const navigate = useNavigate();
   const state = (location.state ?? {}) as NodeHubState;
@@ -64,13 +65,15 @@ export default function NodeHubPage() {
   }, [location.state, location.pathname, navigate]);
 
   return (
-    <AnimatedPage className={isStardew ? "" : "px-4 py-6 lg:px-10 lg:py-8"}>
+    <AnimatedPage
+      className={isStardew || isSao ? "" : "px-4 py-6 lg:px-10 lg:py-8"}
+    >
       {isStardew && tab === "nodes" && monitorNode === null && (
         <StardewFarmHero />
       )}
       <div
         className={
-          isStardew
+          isStardew || isSao
             ? "mx-auto w-full max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8 lg:py-6"
             : ""
         }

@@ -12,11 +12,13 @@
 import { registerTheme } from "./registry";
 // ── Built-in themes ──────────────────────────────────────────────────────────
 import stardewTheme from "./stardew";
+import saoTheme from "./sao";
 import defaultTheme from "./default";
 import cyberpunkTheme from "./example-cyberpunk";
 
 // Register all themes (stardew is the default theme)
 registerTheme(stardewTheme);
+registerTheme(saoTheme);
 registerTheme(defaultTheme);
 registerTheme(cyberpunkTheme);
 

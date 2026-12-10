@@ -32,6 +32,7 @@ import { useStardewEnv } from "@/themes/stardew/env-context";
 import { StardewFarmHero } from "@/themes/stardew/components/farm-hero";
 import { StardewCabin } from "@/themes/stardew/components/stardew-cabin";
 import { HousePickerModal } from "@/themes/stardew/components/house-picker-modal";
+import { SaoOverviewHero } from "@/themes/sao/components/sao-overview-hero";
 
 const DAY = 86400000;
 const SOON = 3 * DAY;
@@ -175,15 +176,17 @@ function Panel({
   title,
   badge,
   action,
+  className = "",
   children,
 }: {
   title: string;
   badge?: React.ReactNode;
   action?: React.ReactNode;
+  className?: string;
   children: React.ReactNode;
 }) {
   return (
-    <section>
+    <section className={className}>
       <div className="flex items-center gap-2 border-b border-divider pb-2">
         <h2 className="text-sm font-semibold">{title}</h2>
         {badge}
@@ -216,6 +219,7 @@ export function AdminOverview() {
   const { activeThemeId, effectiveMode } = useThemeContext();
   const { getNodeCabin, setNodeCabin } = useStardewEnv();
   const isStardew = activeThemeId === "stardew";
+  const isSao = activeThemeId === "sao";
   const isNight = effectiveMode === "dark";
   const [pickerNode, setPickerNode] = useState<NodeApiItem | null>(null);
   // A revisit shows the last data at once and reloads in the background.
@@ -405,311 +409,359 @@ export function AdminOverview() {
             : "space-y-8"
         }
       >
-        <div className="flex items-baseline justify-between gap-3">
-          <h1 className="text-xl font-semibold tracking-tight">概览</h1>
-          <p className="text-xs text-default-400">
-            {new Date().toLocaleDateString("zh-CN", {
-              month: "long",
-              day: "numeric",
-              weekday: "long",
-            })}
-            {" · 每 30 秒自动刷新"}
-          </p>
-        </div>
+        {isSao ? (
+          <SaoOverviewHero
+            activeSubsCount={activeSubs.length}
+            downBytes={down}
+            enabledInboundsCount={enabledInbounds.length}
+            issuesCount={issues.length}
+            nodes={nodes}
+            onlineCount={online}
+            relaysCount={relays.length}
+            relaysUpCount={relaysUp.length}
+            runningInboundsCount={runningInbounds.length}
+            sharesCount={shares.length}
+            subsCount={subs.length}
+            topInbounds={top.map((i) => ({
+              id: i.id,
+              name: i.name,
+              total: i.uploadBytes + i.downloadBytes,
+            }))}
+            totalInboundsCount={inbounds.length}
+            upBytes={up}
+            onNavigate={(path) => navigate(path)}
+          />
+        ) : (
+          <>
+            <div className="flex items-baseline justify-between gap-3">
+              <h1 className="text-xl font-semibold tracking-tight">概览</h1>
+              <p className="text-xs text-default-400">
+                {new Date().toLocaleDateString("zh-CN", {
+                  month: "long",
+                  day: "numeric",
+                  weekday: "long",
+                })}
+                {" · 每 30 秒自动刷新"}
+              </p>
+            </div>
 
-        <div
-          className={`grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-divider bg-divider lg:grid-cols-4 ${
-            isStardew ? "stardew-wood-frame" : ""
-          }`}
-        >
-          <Metric
-            foot={
-              nodes.length === 0
-                ? "还没有服务器"
-                : online === nodes.length
-                  ? "全部在线"
-                  : `${nodes.length - online} 个离线`
-            }
-            footRight={
-              nodes.length
-                ? `${Math.round((online / nodes.length) * 100)}%`
-                : undefined
-            }
-            footTone={
-              nodes.length > online
-                ? "danger"
-                : nodes.length
-                  ? "success"
-                  : undefined
-            }
-            label="服务器在线"
-            stardewIcon="farm-computer"
-            total={nodes.length}
-            value={online}
-            onPress={() => navigate("/node")}
-          />
-          <Metric
-            foot={
-              enabledInbounds.length === 0
-                ? inbounds.length === 0
-                  ? "还没有节点"
-                  : "全部停用"
-                : runningInbounds.length === enabledInbounds.length
-                  ? "全部正常"
-                  : `${enabledInbounds.length - runningInbounds.length} 个异常`
-            }
-            footRight={
-              inbounds.length > enabledInbounds.length
-                ? `${inbounds.length - enabledInbounds.length} 个停用`
-                : undefined
-            }
-            footTone={
-              runningInbounds.length < enabledInbounds.length
-                ? "warning"
-                : enabledInbounds.length
-                  ? "success"
-                  : undefined
-            }
-            label="节点运行"
-            stardewIcon="scarecrow"
-            total={enabledInbounds.length}
-            value={runningInbounds.length}
-            onPress={() => navigate("/inbound")}
-          />
-          <Metric
-            foot={
-              relays.length === 0
-                ? "还没有中转"
-                : relaysUp.length === relays.length
-                  ? "全部正常"
-                  : `${relays.length - relaysUp.length} 条未启用`
-            }
-            footTone={
-              relays.length > relaysUp.length
-                ? "warning"
-                : relays.length
-                  ? "success"
-                  : undefined
-            }
-            label="中转线路"
-            stardewIcon="seedling"
-            total={relays.length || undefined}
-            value={relaysUp.length}
-            onPress={() => navigate("/relay")}
-          />
-          <Metric
-            foot={
-              subs.length === 0
-                ? "还没有订阅"
-                : activeSubs.length === subs.length
-                  ? "全部有效"
-                  : `${subs.length - activeSubs.length} 个失效`
-            }
-            footRight={shares.length ? `分享 ${shares.length} 个` : undefined}
-            footTone={
-              activeSubs.length < subs.length
-                ? "warning"
-                : subs.length
-                  ? "success"
-                  : undefined
-            }
-            label="有效订阅"
-            stardewIcon="wilted-plant"
-            total={subs.length}
-            value={activeSubs.length}
-            onPress={() => navigate("/subscription")}
-          />
-        </div>
-
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-10">
-          <div className="space-y-8">
-            <Panel
-              badge={
-                issues.length > 0 && (
-                  <span className="text-xs tabular-nums text-default-400">
-                    {issues.length}
-                  </span>
-                )
-              }
-              title="需要处理"
+            <div
+              className={`grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-divider bg-divider lg:grid-cols-4 ${
+                isStardew ? "stardew-wood-frame" : ""
+              }`}
             >
-              {groups.length === 0 ? (
-                <p className="py-3 text-sm text-default-400">一切正常</p>
-              ) : (
-                <div className="divide-y divide-divider">
-                  {groups.map((g) => {
-                    const danger = g.level === "danger";
-                    const meta = KINDS[g.kind];
-                    const hint =
-                      g.kind === "probe" && g.items[0].detail
-                        ? `${meta.hint}：${g.items[0].detail}`
-                        : meta.hint;
-                    const names = g.items.slice(0, 3).map((it) => it.name);
+              <Metric
+                foot={
+                  nodes.length === 0
+                    ? "还没有服务器"
+                    : online === nodes.length
+                      ? "全部在线"
+                      : `${nodes.length - online} 个离线`
+                }
+                footRight={
+                  nodes.length
+                    ? `${Math.round((online / nodes.length) * 100)}%`
+                    : undefined
+                }
+                footTone={
+                  nodes.length > online
+                    ? "danger"
+                    : nodes.length
+                      ? "success"
+                      : undefined
+                }
+                label="服务器在线"
+                stardewIcon="farm-computer"
+                total={nodes.length}
+                value={online}
+                onPress={() => navigate("/node")}
+              />
+              <Metric
+                foot={
+                  enabledInbounds.length === 0
+                    ? inbounds.length === 0
+                      ? "还没有节点"
+                      : "全部停用"
+                    : runningInbounds.length === enabledInbounds.length
+                      ? "全部正常"
+                      : `${enabledInbounds.length - runningInbounds.length} 个异常`
+                }
+                footRight={
+                  inbounds.length > enabledInbounds.length
+                    ? `${inbounds.length - enabledInbounds.length} 个停用`
+                    : undefined
+                }
+                footTone={
+                  runningInbounds.length < enabledInbounds.length
+                    ? "warning"
+                    : enabledInbounds.length
+                      ? "success"
+                      : undefined
+                }
+                label="节点运行"
+                stardewIcon="scarecrow"
+                total={enabledInbounds.length}
+                value={runningInbounds.length}
+                onPress={() => navigate("/inbound")}
+              />
+              <Metric
+                foot={
+                  relays.length === 0
+                    ? "还没有中转"
+                    : relaysUp.length === relays.length
+                      ? "全部正常"
+                      : `${relays.length - relaysUp.length} 条未启用`
+                }
+                footTone={
+                  relays.length > relaysUp.length
+                    ? "warning"
+                    : relays.length
+                      ? "success"
+                      : undefined
+                }
+                label="中转线路"
+                stardewIcon="seedling"
+                total={relays.length || undefined}
+                value={relaysUp.length}
+                onPress={() => navigate("/relay")}
+              />
+              <Metric
+                foot={
+                  subs.length === 0
+                    ? "还没有订阅"
+                    : activeSubs.length === subs.length
+                      ? "全部有效"
+                      : `${subs.length - activeSubs.length} 个失效`
+                }
+                footRight={
+                  shares.length ? `分享 ${shares.length} 个` : undefined
+                }
+                footTone={
+                  activeSubs.length < subs.length
+                    ? "warning"
+                    : subs.length
+                      ? "success"
+                      : undefined
+                }
+                label="有效订阅"
+                stardewIcon="wilted-plant"
+                total={subs.length}
+                value={activeSubs.length}
+                onPress={() => navigate("/subscription")}
+              />
+            </div>
+          </>
+        )}
 
-                    return (
-                      <button
-                        key={g.kind}
-                        className="flex w-full items-center gap-3 py-3 text-left transition-colors hover:bg-default-50"
-                        title={hint}
-                        type="button"
-                        onClick={() => navigate(meta.path)}
-                      >
-                        <span
-                          className={`h-1.5 w-1.5 shrink-0 rounded-full ${danger ? "bg-danger" : "bg-warning"}`}
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-sm">
-                            {meta.label(g.items.length)}
-                          </span>
-                          <span className="block truncate text-xs text-default-400">
-                            {names.join("、")}
-                            {g.items.length > names.length &&
-                              ` 等 ${g.items.length} 个`}
-                          </span>
-                        </span>
-                        <ChevronRight className="h-4 w-4 shrink-0 text-default-300" />
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </Panel>
-
-            {nodes.length > 0 && (
+        <div className={isSao ? "sao-chassis space-y-4 p-4 sm:p-6" : ""}>
+          {isSao && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="sao-pill-badge">运维明细</span>
+              <span className="text-xs text-[var(--sao-text-tertiary)]">
+                节点与流量分布概览
+              </span>
+            </div>
+          )}
+          <div
+            className={`grid grid-cols-1 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] ${
+              isSao ? "gap-4" : "gap-8 lg:gap-10"
+            }`}
+          >
+            <div className={isSao ? "space-y-4" : "space-y-8"}>
               <Panel
-                action={<MoreLink onPress={() => navigate("/node")} />}
-                title="服务器"
+                badge={
+                  issues.length > 0 && (
+                    <span className="text-xs tabular-nums text-default-400">
+                      {issues.length}
+                    </span>
+                  )
+                }
+                className={isSao ? "sao-stat-card p-4" : ""}
+                title="需要处理"
               >
-                <div className="divide-y divide-divider">
-                  {shownNodes.map((n) => {
-                    const up = n.status === 1;
-                    const ip = String(n.serverIpV4 || n.serverIp || "");
-                    const cabinId = getNodeCabin(n.id);
+                {groups.length === 0 ? (
+                  <p className="py-3 text-sm text-default-400">一切正常</p>
+                ) : (
+                  <div className="divide-y divide-divider">
+                    {groups.map((g) => {
+                      const danger = g.level === "danger";
+                      const meta = KINDS[g.kind];
+                      const hint =
+                        g.kind === "probe" && g.items[0].detail
+                          ? `${meta.hint}：${g.items[0].detail}`
+                          : meta.hint;
+                      const names = g.items.slice(0, 3).map((it) => it.name);
 
-                    return (
-                      <div
-                        key={n.id}
-                        className="flex w-full cursor-pointer items-center gap-3 py-2.5 text-left text-sm transition-colors hover:bg-default-50"
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => navigate("/node")}
-                        onKeyDown={(e) => {
-                          if (e.target !== e.currentTarget) return;
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            navigate("/node");
-                          }
-                        }}
-                      >
-                        {isStardew && n.isRemote !== 1 ? (
-                          <button
-                            aria-label={`更换 ${n.name} 的小屋外观`}
-                            className="stardew-inset shrink-0 p-1 transition-transform hover:scale-105"
-                            title={`点击更换小屋（当前：${cabinLabel(cabinId)}）`}
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setPickerNode(n);
-                            }}
-                          >
-                            <StardewCabin
-                              cabinId={cabinId}
-                              isNight={isNight}
-                              online={up}
-                              size={26}
-                            />
-                          </button>
-                        ) : (
+                      return (
+                        <button
+                          key={g.kind}
+                          className="flex w-full items-center gap-3 py-3 text-left transition-colors hover:bg-default-50"
+                          title={hint}
+                          type="button"
+                          onClick={() => navigate(meta.path)}
+                        >
                           <span
-                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${up ? "bg-success" : "bg-danger"}`}
-                            title={up ? "在线" : "离线"}
+                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${danger ? "bg-danger" : "bg-warning"}`}
                           />
-                        )}
-                        <span className="min-w-0 flex-1 truncate">
-                          {n.name}
-                        </span>
-                        <span className="shrink-0 text-xs tabular-nums text-default-400">
-                          {up ? ip : "离线"}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm">
+                              {meta.label(g.items.length)}
+                            </span>
+                            <span className="block truncate text-xs text-default-400">
+                              {names.join("、")}
+                              {g.items.length > names.length &&
+                                ` 等 ${g.items.length} 个`}
+                            </span>
+                          </span>
+                          <ChevronRight className="h-4 w-4 shrink-0 text-default-300" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </Panel>
-            )}
-          </div>
 
-          <div className="space-y-8">
-            <Panel
-              action={
-                <span className="text-xs tabular-nums text-default-400">
-                  ↑ {formatTraffic(up)} · ↓ {formatTraffic(down)}
-                </span>
-              }
-              title="节点流量"
-            >
-              {top.length === 0 ? (
-                <p className="py-3 text-xs text-default-400">
-                  还没有流量数据（导入的节点不统计流量）
-                </p>
-              ) : (
-                <div className="divide-y divide-divider">
-                  {top.map((i) => {
-                    const total = i.uploadBytes + i.downloadBytes;
+              {nodes.length > 0 && (
+                <Panel
+                  action={<MoreLink onPress={() => navigate("/node")} />}
+                  className={isSao ? "sao-stat-card p-4" : ""}
+                  title="服务器"
+                >
+                  <div className="divide-y divide-divider">
+                    {shownNodes.map((n) => {
+                      const up = n.status === 1;
+                      const ip = String(n.serverIpV4 || n.serverIp || "");
+                      const cabinId = getNodeCabin(n.id);
 
-                    return (
-                      <div key={i.id} className="py-2.5">
-                        <div className="flex items-center justify-between gap-2 text-sm">
-                          <span className="truncate">{i.name}</span>
+                      return (
+                        <div
+                          key={n.id}
+                          className="flex w-full cursor-pointer items-center gap-3 py-2.5 text-left text-sm transition-colors hover:bg-default-50"
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => navigate("/node")}
+                          onKeyDown={(e) => {
+                            if (e.target !== e.currentTarget) return;
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              navigate("/node");
+                            }
+                          }}
+                        >
+                          {isStardew && n.isRemote !== 1 ? (
+                            <button
+                              aria-label={`更换 ${n.name} 的小屋外观`}
+                              className="stardew-inset shrink-0 p-1 transition-transform hover:scale-105"
+                              title={`点击更换小屋（当前：${cabinLabel(cabinId)}）`}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setPickerNode(n);
+                              }}
+                            >
+                              <StardewCabin
+                                cabinId={cabinId}
+                                isNight={isNight}
+                                online={up}
+                                size={26}
+                              />
+                            </button>
+                          ) : (
+                            <span
+                              className={`h-1.5 w-1.5 shrink-0 rounded-full ${up ? "bg-success" : "bg-danger"}`}
+                              title={up ? "在线" : "离线"}
+                            />
+                          )}
+                          <span className="min-w-0 flex-1 truncate">
+                            {n.name}
+                          </span>
                           <span className="shrink-0 text-xs tabular-nums text-default-400">
-                            {formatTraffic(total)}
+                            {up ? ip : "离线"}
                           </span>
                         </div>
-                        <div className="mt-1.5 h-[3px] overflow-hidden rounded-full bg-default-100">
-                          <div
-                            className="h-full rounded-full bg-foreground"
-                            style={{
-                              width: `${Math.max(4, (total / topMax) * 100)}%`,
-                            }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+                </Panel>
               )}
-            </Panel>
+            </div>
 
-            {expiring.length > 0 && (
-              <Panel title="即将到期">
-                <div className="divide-y divide-divider">
-                  {expiring.map((e) => {
-                    const days = Math.ceil((e.at - now) / DAY);
+            <div className={isSao ? "space-y-4" : "space-y-8"}>
+              <Panel
+                action={
+                  <span className="text-xs tabular-nums text-default-400">
+                    ↑ {formatTraffic(up)} · ↓ {formatTraffic(down)}
+                  </span>
+                }
+                className={isSao ? "sao-stat-card p-4" : ""}
+                title="节点流量"
+              >
+                {top.length === 0 ? (
+                  <p className="py-3 text-xs text-default-400">
+                    还没有流量数据（导入的节点不统计流量）
+                  </p>
+                ) : (
+                  <div className="divide-y divide-divider">
+                    {top.map((i) => {
+                      const total = i.uploadBytes + i.downloadBytes;
 
-                    return (
-                      <button
-                        key={e.key}
-                        className="flex w-full items-center gap-3 py-2.5 text-left text-sm transition-colors hover:bg-default-50"
-                        type="button"
-                        onClick={() => navigate(e.path)}
-                      >
-                        <span className="min-w-0 flex-1 truncate">
-                          {e.name}
-                        </span>
-                        <span className="shrink-0 text-xs text-default-400">
-                          {e.kind}
-                        </span>
-                        <span
-                          className={`w-16 shrink-0 text-right text-xs tabular-nums ${days <= 3 ? "text-warning-600" : "text-default-400"}`}
-                        >
-                          {daysLeft(e.at)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                      return (
+                        <div key={i.id} className="py-2.5">
+                          <div className="flex items-center justify-between gap-2 text-sm">
+                            <span className="truncate">{i.name}</span>
+                            <span className="shrink-0 text-xs tabular-nums text-default-400">
+                              {formatTraffic(total)}
+                            </span>
+                          </div>
+                          <div className="mt-1.5 h-[3px] overflow-hidden rounded-full bg-default-100">
+                            <div
+                              className="h-full rounded-full bg-foreground"
+                              style={{
+                                width: `${Math.max(4, (total / topMax) * 100)}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </Panel>
-            )}
+
+              {expiring.length > 0 && (
+                <Panel
+                  className={isSao ? "sao-stat-card p-4" : ""}
+                  title="即将到期"
+                >
+                  <div className="divide-y divide-divider">
+                    {expiring.map((e) => {
+                      const days = Math.ceil((e.at - now) / DAY);
+
+                      return (
+                        <button
+                          key={e.key}
+                          className="flex w-full items-center gap-3 py-2.5 text-left text-sm transition-colors hover:bg-default-50"
+                          type="button"
+                          onClick={() => navigate(e.path)}
+                        >
+                          <span className="min-w-0 flex-1 truncate">
+                            {e.name}
+                          </span>
+                          <span className="shrink-0 text-xs text-default-400">
+                            {e.kind}
+                          </span>
+                          <span
+                            className={`w-16 shrink-0 text-right text-xs tabular-nums ${days <= 3 ? "text-warning-600" : "text-default-400"}`}
+                          >
+                            {daysLeft(e.at)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </Panel>
+              )}
+            </div>
           </div>
         </div>
 

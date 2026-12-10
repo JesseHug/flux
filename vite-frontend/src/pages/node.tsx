@@ -84,6 +84,8 @@ import { useThemeContext } from "@/themes/context";
 import { cabinLabel } from "@/themes/stardew/assets";
 import { HousePickerModal } from "@/themes/stardew/components/house-picker-modal";
 import { useStardewEnv } from "@/themes/stardew/env-context";
+import { SaoNodeCard } from "@/themes/sao/components/sao-node-card";
+import { useSaoEnv } from "@/themes/sao/env-context";
 
 // IPv4/IPv6 格式验证（仅用于判定地址族）
 const ipv4Regex =
@@ -151,7 +153,10 @@ export default function NodePage({
   const { activeThemeId } = useThemeContext();
   const { nodeViewMode, setNodeViewMode, getNodeCabin, setNodeCabin } =
     useStardewEnv();
+  const { nodeViewMode: saoViewMode, setNodeViewMode: setSaoViewMode } =
+    useSaoEnv();
   const isStardew = activeThemeId === "stardew";
+  const isSao = activeThemeId === "sao";
   const [pickerNode, setPickerNode] = useState<Node | null>(null);
   const [dialogVisible, setDialogVisible] = useState(false);
   const [dialogTitle, setDialogTitle] = useState("");
@@ -1338,6 +1343,16 @@ export default function NodePage({
               {nodeViewMode === "cabin" ? "紧凑单栏" : "小屋卡片"}
             </ToolbarButton>
           )}
+          {isSao && (
+            <ToolbarButton
+              active={saoViewMode === "card"}
+              onPress={() =>
+                setSaoViewMode(saoViewMode === "card" ? "list" : "card")
+              }
+            >
+              {saoViewMode === "card" ? "紧凑列表" : "SAO 双层卡片"}
+            </ToolbarButton>
+          )}
         </PageToolbar>
       )}
 
@@ -1384,6 +1399,21 @@ export default function NodePage({
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                 {displayNodes.map((node) => (
                   <NodeCabinCard
+                    key={node.id}
+                    actions={rowActions}
+                    isDisplayFiltered={isDisplayFiltered}
+                    month={monthTraffic[String(node.id)]}
+                    node={node}
+                    progress={upgradeProgress[node.id]}
+                    selectMode={selectMode}
+                    selected={selectedIds.has(node.id)}
+                  />
+                ))}
+              </div>
+            ) : isSao && saoViewMode === "card" ? (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {displayNodes.map((node) => (
+                  <SaoNodeCard
                     key={node.id}
                     actions={rowActions}
                     isDisplayFiltered={isDisplayFiltered}
