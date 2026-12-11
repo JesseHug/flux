@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"go-backend/internal/http/response"
@@ -269,17 +270,25 @@ func (h *Handler) chainInUseMessage(target *model.NodeInbound) string {
 }
 
 // applyChainReferrers re-applies the kernels of inbounds chained through the
-// target after it changed, returning a warning per failure.
+// target after it changed concurrently, returning a warning per failure.
 func (h *Handler) applyChainReferrers(targetID int64) []string {
-	var warnings []string
-	seen := map[int64]bool{}
+	var kernelIDs []int64
+	firstRefName := map[int64]string{}
 	for _, ref := range h.chainReferrers(targetID) {
-		if isExternalInbound(&ref) || seen[ref.KernelID] {
+		if isExternalInbound(&ref) || ref.KernelID <= 0 || firstRefName[ref.KernelID] != "" {
 			continue
 		}
-		seen[ref.KernelID] = true
-		if err := h.applyKernel(ref.KernelID, false); err != nil {
-			warnings = append(warnings, fmt.Sprintf("经它出站的「%s」下发失败: %v", ref.Name, err))
+		firstRefName[ref.KernelID] = ref.Name
+		kernelIDs = append(kernelIDs, ref.KernelID)
+	}
+	errs := h.applyKernelsConcurrent(kernelIDs, false)
+	if len(errs) == 0 {
+		return nil
+	}
+	var warnings []string
+	for _, kid := range kernelIDs {
+		if err := errs[kid]; err != nil {
+			warnings = append(warnings, fmt.Sprintf("经它出站的「%s」下发失败: %v", firstRefName[kid], err))
 		}
 	}
 	return warnings
@@ -392,14 +401,47 @@ func splitLetsThrough(rules []kernel.SplitRule) bool {
 	return false
 }
 
+// applyWhitelistedTargetsConcurrent re-applies whitelisted targets concurrently,
+// returning warnings in target order.
+func (h *Handler) applyWhitelistedTargetsConcurrent(targetIDs []int64) []string {
+	seen := make(map[int64]bool, len(targetIDs))
+	unique := make([]int64, 0, len(targetIDs))
+	for _, id := range targetIDs {
+		if id > 0 && !seen[id] {
+			seen[id] = true
+			unique = append(unique, id)
+		}
+	}
+	if len(unique) == 0 {
+		return nil
+	}
+	if len(unique) == 1 {
+		return h.applyWhitelistedTarget(unique[0])
+	}
+	perTarget := make([][]string, len(unique))
+	sem := make(chan struct{}, maxConcurrentKernelPushes)
+	var wg sync.WaitGroup
+	for i, id := range unique {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(idx int, tid int64) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			perTarget[idx] = h.applyWhitelistedTarget(tid)
+		}(i, id)
+	}
+	wg.Wait()
+	var warnings []string
+	for _, ws := range perTarget {
+		warnings = append(warnings, ws...)
+	}
+	return warnings
+}
+
 // applyChangedTargets re-applies the whitelists of targets the inbound
 // started or stopped using.
 func (h *Handler) applyChangedTargets(prevTargets []int64, row model.NodeInbound) []string {
-	var warnings []string
-	for _, id := range changedTargets(prevTargets, outboundTargets(row)) {
-		warnings = append(warnings, h.applyWhitelistedTarget(id)...)
-	}
-	return warnings
+	return h.applyWhitelistedTargetsConcurrent(changedTargets(prevTargets, outboundTargets(row)))
 }
 
 // inboundSplitSave saves only an inbound's default exit and 分流 rules.

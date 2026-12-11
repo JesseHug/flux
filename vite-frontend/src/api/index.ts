@@ -173,7 +173,7 @@ export const getNodeMonthTraffic = () =>
 export const getDashboardNodeExpiryList = () =>
   Network.post<NodeApiItem[]>("/node/list", {});
 export const updateNode = (data: NodeMutationPayload) =>
-  Network.post("/node/update", data);
+  Network.post("/node/update", data, { timeout: 60_000 });
 /** Outcome of uninstalling the agent while deleting a server. */
 export type NodeUninstallOutcome = "done" | "pending" | "unsupported";
 export interface NodeDeleteResult {
@@ -345,7 +345,7 @@ export const clearNodeNftables = (nodeId: number) =>
 
 // 隧道CRUD操作 - 全部使用POST请求
 export const createTunnel = (data: TunnelMutationPayload) =>
-  Network.post("/tunnel/create", data);
+  Network.post("/tunnel/create", data, { timeout: 120_000 });
 export const getTunnelList = () =>
   Network.post<TunnelApiItem[]>("/tunnel/list");
 export const getTunnelById = (id: number) =>
@@ -968,12 +968,13 @@ export const installKernel = (data: {
   nodeId: number;
   kernelType: string;
   version: string;
-}) => Network.post("/kernel/install", data);
+}) => Network.post("/kernel/install", data, { timeout: 5 * 60 * 1000 });
 export const controlKernel = (
   id: number,
   action: "start" | "stop" | "restart" | "remove",
   force = false,
-) => Network.post("/kernel/control", { id, action, force });
+) =>
+  Network.post("/kernel/control", { id, action, force }, { timeout: 60_000 });
 export const getKernelLogs = (id: number) =>
   Network.post<KernelStateApiData>("/kernel/logs", { id });
 export const getNodePortMux = (nodeId: number) =>
@@ -981,22 +982,32 @@ export const getNodePortMux = (nodeId: number) =>
 export const getNodePortMuxList = () =>
   Network.post<NodePortMuxApiData[]>("/node/port-mux/list");
 export const saveNodePortMux = (data: NodePortMuxSavePayload) =>
-  Network.post<NodePortMuxApiData>("/node/port-mux/save", data);
+  Network.post<NodePortMuxApiData>("/node/port-mux/save", data, {
+    timeout: 90_000,
+  });
 export const getInboundList = () =>
   Network.post<InboundApiItem[]>("/inbound/list");
 export const createInbound = (data: InboundMutationPayload) =>
-  Network.post<{ id: number }>("/inbound/create", data);
+  Network.post<{ id: number }>("/inbound/create", data, { timeout: 90_000 });
 export const updateInbound = (data: InboundMutationPayload) =>
-  Network.post<{ id: number }>("/inbound/update", data);
+  Network.post<{ id: number }>("/inbound/update", data, { timeout: 90_000 });
 export const deleteInbound = (id: number) =>
-  Network.post("/inbound/delete", { id });
+  Network.post("/inbound/delete", { id }, { timeout: 90_000 });
 export const batchDeleteInbounds = (ids: number[]) =>
-  Network.post<BatchOperationResult>("/inbound/batch-delete", { ids });
+  Network.post<BatchOperationResult>(
+    "/inbound/batch-delete",
+    { ids },
+    { timeout: 90_000 },
+  );
 export const batchToggleInbounds = (ids: number[], enabled: boolean) =>
-  Network.post<BatchOperationResult>("/inbound/batch-toggle", {
-    ids,
-    enabled,
-  });
+  Network.post<BatchOperationResult>(
+    "/inbound/batch-toggle",
+    {
+      ids,
+      enabled,
+    },
+    { timeout: 90_000 },
+  );
 export interface SubPipeline {
   nodeOrder?: string[];
   regionGroups: boolean;
@@ -1258,9 +1269,11 @@ export const getSubscriptions = () =>
     ruleGroups: SubRuleGroup[];
   }>("/subscription/list");
 export const saveSubscription = (data: SubscriptionDraft) =>
-  Network.post<SubscriptionItem>("/subscription/save", data);
+  Network.post<SubscriptionItem>("/subscription/save", data, {
+    timeout: 90_000,
+  });
 export const deleteSubscription = (id: number) =>
-  Network.post("/subscription/delete", { id });
+  Network.post("/subscription/delete", { id }, { timeout: 90_000 });
 export const orderSubscriptions = (ids: number[]) =>
   Network.post("/subscription/order", { ids });
 export const batchSubscriptions = (data: {
@@ -1270,9 +1283,16 @@ export const batchSubscriptions = (data: {
   group?: string;
   tags?: string[];
   tzOffset?: number;
-}) => Network.post<{ updated: number }>("/subscription/batch", data);
+}) =>
+  Network.post<{ updated: number }>("/subscription/batch", data, {
+    timeout: 90_000,
+  });
 export const resetSubscription = (id: number) =>
-  Network.post<SubscriptionItem>("/subscription/reset", { id });
+  Network.post<SubscriptionItem>(
+    "/subscription/reset",
+    { id },
+    { timeout: 90_000 },
+  );
 /** A subscription as the user it is assigned to sees it. */
 export interface UserSubscription {
   id: number;
@@ -1302,7 +1322,11 @@ export const getMySubscriptions = () =>
   Network.post<UserSubscription[]>("/user/subscription/list");
 /** Gives one of the user's subscriptions a new link and credentials. */
 export const resetMySubscription = (id: number) =>
-  Network.post<UserSubscription>("/user/subscription/reset", { id });
+  Network.post<UserSubscription>(
+    "/user/subscription/reset",
+    { id },
+    { timeout: 90_000 },
+  );
 export type SubTrafficRange = "hour" | "day" | "month";
 /** A subscription's traffic: 24 hours, 30 days or 12 months in the viewer's time zone. */
 export interface SubTraffic {
@@ -1484,7 +1508,9 @@ export const getNodeGroups = () =>
     "/subscription/group/list",
   );
 export const saveNodeGroup = (data: NodeGroupDraft) =>
-  Network.post<NodeGroupItem>("/subscription/group/save", data);
+  Network.post<NodeGroupItem>("/subscription/group/save", data, {
+    timeout: 90_000,
+  });
 export const deleteNodeGroup = (id: number) =>
   Network.post("/subscription/group/delete", { id });
 export const orderNodeGroups = (ids: number[]) =>
@@ -1542,13 +1568,13 @@ export const updateInboundSplit = (data: {
     | "ipv6_only"
     | "prefer_ipv4"
     | "prefer_ipv6";
-}) => Network.post("/inbound/split", data);
+}) => Network.post("/inbound/split", data, { timeout: 90_000 });
 export const toggleInbound = (id: number, enabled: boolean) =>
-  Network.post("/inbound/toggle", { id, enabled });
+  Network.post("/inbound/toggle", { id, enabled }, { timeout: 90_000 });
 export const resetInboundTraffic = (id: number) =>
   Network.post("/inbound/reset-traffic", { id });
 export const regenerateInbound = (id: number) =>
-  Network.post("/inbound/regenerate", { id });
+  Network.post("/inbound/regenerate", { id }, { timeout: 90_000 });
 export const importInbounds = (
   links: string,
   relayOnly: boolean,

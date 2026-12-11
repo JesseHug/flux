@@ -377,10 +377,55 @@ func (h *Handler) activeUsersByInboundWithTracking(now time.Time) (map[int64][]k
 	return out, tracked
 }
 
+func unionInt64(a, b []int64) []int64 {
+	seen := make(map[int64]bool, len(a)+len(b))
+	out := make([]int64, 0, len(a)+len(b))
+	for _, list := range [][]int64{a, b} {
+		for _, id := range list {
+			if id != 0 && !seen[id] {
+				seen[id] = true
+				out = append(out, id)
+			}
+		}
+	}
+	return out
+}
+
+func symmetricDiffInt64(a, b []int64) []int64 {
+	inA := make(map[int64]bool, len(a))
+	for _, id := range a {
+		if id != 0 {
+			inA[id] = true
+		}
+	}
+	inB := make(map[int64]bool, len(b))
+	for _, id := range b {
+		if id != 0 {
+			inB[id] = true
+		}
+	}
+	seen := make(map[int64]bool)
+	var out []int64
+	for _, id := range a {
+		if id != 0 && !inB[id] && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	for _, id := range b {
+		if id != 0 && !inA[id] && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // applyKernelsForInbounds pushes the kernels serving the given inbounds,
-// once each. Imported nodes have no kernel and are skipped.
+// once each concurrently. Imported nodes have no kernel and are skipped.
 func (h *Handler) applyKernelsForInbounds(ids []int64) error {
 	seen := map[int64]bool{}
+	var kernelIDs []int64
 	var firstErr error
 	for _, id := range ids {
 		row, err := h.repo.GetNodeInbound(id)
@@ -394,8 +439,14 @@ func (h *Handler) applyKernelsForInbounds(ids []int64) error {
 			continue
 		}
 		seen[row.KernelID] = true
-		if err := h.applyKernel(row.KernelID, false); err != nil && firstErr == nil {
-			firstErr = err
+		kernelIDs = append(kernelIDs, row.KernelID)
+	}
+	if errs := h.applyKernelsConcurrent(kernelIDs, false); len(errs) > 0 && firstErr == nil {
+		for _, kernelID := range kernelIDs {
+			if err := errs[kernelID]; err != nil {
+				firstErr = err
+				break
+			}
 		}
 	}
 	return firstErr
@@ -832,11 +883,16 @@ func (h *Handler) subscriptionSave(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	var s *model.Subscription
 	var before []int64
+	var prevActive, prevApplied int
+	var prevTracked bool
 	if req.ID > 0 {
 		if s, err = h.repo.GetSubscription(req.ID); err != nil || s == nil {
 			response.WriteJSON(w, response.ErrDefault("订阅不存在"))
 			return
 		}
+		prevActive = boolToInt(subActive(s, now))
+		prevApplied = s.AppliedActive
+		prevTracked = s.MaxOnlineIPs > 0
 		before = c.inboundIDs(s)
 	}
 	err = req.validate(c, s)
@@ -920,10 +976,24 @@ func (h *Handler) subscriptionSave(w http.ResponseWriter, r *http.Request) {
 		response.WriteJSON(w, response.Err(-2, err.Error()))
 		return
 	}
-	push := append(before, c.inboundIDs(s)...)
+	after := c.inboundIDs(s)
+	nextTracked := s.MaxOnlineIPs > 0
+	var push []int64
+	switch {
+	case isCreate:
+		if wantActive == 1 {
+			push = unionInt64(after, nil)
+		}
+	case prevActive != wantActive || prevApplied != wantActive || (wantActive == 1 && prevTracked != nextTracked):
+		push = unionInt64(before, after)
+	case wantActive == 1:
+		push = symmetricDiffInt64(before, after)
+	}
 	msg := "操作成功"
 	if len(push) == 0 {
-		_ = h.repo.UpdateSubscriptionApplied(s.ID, wantActive)
+		if isCreate || prevApplied != wantActive {
+			_ = h.repo.UpdateSubscriptionApplied(s.ID, wantActive)
+		}
 	} else if err := h.applyKernelsForInbounds(push); err != nil {
 		if s.AppliedActive == wantActive {
 			// Ensure syncSubscriptions retries pushing updated groups/settings

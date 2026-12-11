@@ -36,6 +36,14 @@ export const extractApiErrorMessage = (
     if (!error.response && error.code === "ERR_NETWORK") {
       return NETWORK_LOST;
     }
+    if (
+      !error.response &&
+      (error.code === "ECONNABORTED" ||
+        error.code === "ETIMEDOUT" ||
+        /timeout of \d+ms exceeded/i.test(error.message ?? ""))
+    ) {
+      return "请求超时，服务端可能已完成保存但节点响应较慢，请刷新确认";
+    }
     const payload = error.response?.data as ErrorPayload | undefined;
 
     return payload?.msg || payload?.message || error.message || fallback;

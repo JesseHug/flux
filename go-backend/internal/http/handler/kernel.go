@@ -28,8 +28,12 @@ const (
 )
 
 const (
-	kernelApplyTimeout   = 5 * time.Minute
-	kernelCommandTimeout = 20 * time.Second
+	kernelApplyTimeout        = 5 * time.Minute
+	kernelAutoDownloadTimeout = 45 * time.Second
+	kernelCommandTimeout      = 20 * time.Second
+	kernelReleaseFetchTimeout = 5 * time.Second
+	kernelReleaseFailTTL      = 3 * time.Minute
+	maxConcurrentKernelPushes = 8
 
 	kernelStatusPending = "pending"
 	kernelStatusRunning = "running"
@@ -1875,19 +1879,25 @@ func (h *Handler) inboundBatchDelete(w http.ResponseWriter, r *http.Request) {
 		h.pruneSubscriptionDeletedRefs(deletedNames, deletedIDs)
 	}
 	msg := "操作成功"
-	for _, kernelID := range kernelIDs {
-		if err := h.applyKernel(kernelID, false); err != nil {
-			msg = "已删除，但下发到服务器失败: " + err.Error()
+	if errs := h.applyKernelsConcurrent(kernelIDs, false); len(errs) > 0 {
+		for _, kernelID := range kernelIDs {
+			if err := errs[kernelID]; err != nil {
+				msg = "已删除，但下发到服务器失败: " + err.Error()
+			}
 		}
 	}
+	muxIDs := make([]int64, 0, len(muxNodeIDs))
 	for nodeID := range muxNodeIDs {
-		if err := h.syncNodePortMuxIfEnabled(nodeID); err != nil {
-			msg = "已删除，但更新端口复用失败: " + err.Error()
+		muxIDs = append(muxIDs, nodeID)
+	}
+	if errs := h.syncNodePortMuxesConcurrent(muxIDs); len(errs) > 0 {
+		for _, nodeID := range muxIDs {
+			if err := errs[nodeID]; err != nil {
+				msg = "已删除，但更新端口复用失败: " + err.Error()
+			}
 		}
 	}
-	for _, targetID := range targetIDs {
-		h.applyWhitelistedTarget(targetID)
-	}
+	h.applyWhitelistedTargetsConcurrent(targetIDs)
 	response.WriteJSON(w, response.R{
 		Code: 0,
 		Msg:  msg,
@@ -1952,14 +1962,22 @@ func (h *Handler) inboundBatchToggle(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	msg := "操作成功"
-	for _, kernelID := range kernelIDs {
-		if err := h.applyKernel(kernelID, false); err != nil {
-			msg = "已保存，但下发到服务器失败: " + err.Error()
+	if errs := h.applyKernelsConcurrent(kernelIDs, false); len(errs) > 0 {
+		for _, kernelID := range kernelIDs {
+			if err := errs[kernelID]; err != nil {
+				msg = "已保存，但下发到服务器失败: " + err.Error()
+			}
 		}
 	}
+	muxIDs := make([]int64, 0, len(muxNodeIDs))
 	for nodeID := range muxNodeIDs {
-		if err := h.syncNodePortMuxIfEnabled(nodeID); err != nil {
-			msg = "已保存，但更新端口复用失败: " + err.Error()
+		muxIDs = append(muxIDs, nodeID)
+	}
+	if errs := h.syncNodePortMuxesConcurrent(muxIDs); len(errs) > 0 {
+		for _, nodeID := range muxIDs {
+			if err := errs[nodeID]; err != nil {
+				msg = "已保存，但更新端口复用失败: " + err.Error()
+			}
 		}
 	}
 	response.WriteJSON(w, response.R{
@@ -2134,6 +2152,10 @@ func (h *Handler) buildKernelApplyPayloadWith(k *model.NodeKernel, realmOverride
 }
 
 func (h *Handler) buildKernelApplyPayloadWithOverride(k *model.NodeKernel, realmOverride map[int64]bool, overrideInbound *model.NodeInbound) (map[string]interface{}, string, error) {
+	return h.buildKernelApplyPayloadWithOptions(k, realmOverride, overrideInbound, false)
+}
+
+func (h *Handler) buildKernelApplyPayloadWithOptions(k *model.NodeKernel, realmOverride map[int64]bool, overrideInbound *model.NodeInbound, allowGitHubLookup bool) (map[string]interface{}, string, error) {
 	info, ok := kernel.Lookup(k.KernelType)
 	if !ok || !info.Implemented {
 		return nil, "", fmt.Errorf("暂不支持内核 %s", k.KernelType)
@@ -2241,7 +2263,7 @@ func (h *Handler) buildKernelApplyPayloadWithOverride(k *model.NodeKernel, realm
 	if err != nil {
 		return nil, "", err
 	}
-	download = resolveGitHubKernelDownload(info, k.Version, proxy, download)
+	download = resolveGitHubKernelDownloadCached(info, k.Version, proxy, download, allowGitHubLookup)
 	payload := map[string]interface{}{
 		"type":     k.KernelType,
 		"version":  k.Version,
@@ -2308,17 +2330,32 @@ var kernelVersionCache = struct {
 
 var kernelReleaseAssetCache = struct {
 	sync.Mutex
-	at    map[string]time.Time
-	items map[string]kernelReleaseDetail
-}{at: map[string]time.Time{}, items: map[string]kernelReleaseDetail{}}
+	at     map[string]time.Time
+	items  map[string]kernelReleaseDetail
+	failAt map[string]time.Time
+}{at: map[string]time.Time{}, items: map[string]kernelReleaseDetail{}, failAt: map[string]time.Time{}}
 
 var kernelGitHubAPIBase = githubAPIBase
 
-func fetchKernelReleaseDetail(repo, tag string) (kernelReleaseDetail, error) {
-	key := repo + "@" + tag
+func releaseAssetCacheKey(repo, tag string) string {
 	if tag == "" {
-		key = repo + "@latest"
+		return repo + "@latest"
 	}
+	return repo + "@" + tag
+}
+
+func cachedKernelReleaseDetail(repo, tag string) (kernelReleaseDetail, bool) {
+	key := releaseAssetCacheKey(repo, tag)
+	kernelReleaseAssetCache.Lock()
+	defer kernelReleaseAssetCache.Unlock()
+	if rel, ok := kernelReleaseAssetCache.items[key]; ok {
+		return rel, true
+	}
+	return kernelReleaseDetail{}, false
+}
+
+func fetchKernelReleaseDetail(repo, tag string) (kernelReleaseDetail, error) {
+	key := releaseAssetCacheKey(repo, tag)
 	kernelReleaseAssetCache.Lock()
 	if at, ok := kernelReleaseAssetCache.at[key]; ok && time.Since(at) < 30*time.Minute {
 		cached := kernelReleaseAssetCache.items[key]
@@ -2326,7 +2363,29 @@ func fetchKernelReleaseDetail(repo, tag string) (kernelReleaseDetail, error) {
 		return cached, nil
 	}
 	stale, hasStale := kernelReleaseAssetCache.items[key]
+	if kernelReleaseAssetCache.failAt != nil {
+		if fat, ok := kernelReleaseAssetCache.failAt[key]; ok && time.Since(fat) < kernelReleaseFailTTL {
+			kernelReleaseAssetCache.Unlock()
+			if hasStale {
+				return stale, nil
+			}
+			return kernelReleaseDetail{}, errors.New("GitHub API 暂时不可用（已缓存失败状态）")
+		}
+	}
 	kernelReleaseAssetCache.Unlock()
+
+	recordFailure := func(err error) (kernelReleaseDetail, error) {
+		kernelReleaseAssetCache.Lock()
+		if kernelReleaseAssetCache.failAt == nil {
+			kernelReleaseAssetCache.failAt = map[string]time.Time{}
+		}
+		kernelReleaseAssetCache.failAt[key] = time.Now()
+		kernelReleaseAssetCache.Unlock()
+		if hasStale {
+			return stale, nil
+		}
+		return kernelReleaseDetail{}, err
+	}
 
 	endpoint := fmt.Sprintf("%s/repos/%s/releases/tags/%s", kernelGitHubAPIBase, repo, tag)
 	if tag == "" {
@@ -2334,38 +2393,29 @@ func fetchKernelReleaseDetail(repo, tag string) (kernelReleaseDetail, error) {
 	}
 	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
 	if err != nil {
-		if hasStale {
-			return stale, nil
-		}
-		return kernelReleaseDetail{}, err
+		return recordFailure(err)
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	if token := strings.TrimSpace(os.Getenv("GITHUB_TOKEN")); token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: kernelReleaseFetchTimeout}
 	resp, err := client.Do(req)
 	if err != nil {
-		if hasStale {
-			return stale, nil
-		}
-		return kernelReleaseDetail{}, err
+		return recordFailure(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		if hasStale {
-			return stale, nil
-		}
-		return kernelReleaseDetail{}, fmt.Errorf("GitHub API 返回 %d", resp.StatusCode)
+		return recordFailure(fmt.Errorf("GitHub API 返回 %d", resp.StatusCode))
 	}
 	var rel kernelReleaseDetail
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&rel); err != nil {
-		if hasStale {
-			return stale, nil
-		}
-		return kernelReleaseDetail{}, err
+		return recordFailure(err)
 	}
 	kernelReleaseAssetCache.Lock()
+	if kernelReleaseAssetCache.failAt != nil {
+		delete(kernelReleaseAssetCache.failAt, key)
+	}
 	kernelReleaseAssetCache.at[key] = time.Now()
 	kernelReleaseAssetCache.items[key] = rel
 	kernelReleaseAssetCache.Unlock()
@@ -2375,6 +2425,10 @@ func fetchKernelReleaseDetail(repo, tag string) (kernelReleaseDetail, error) {
 // resolveGitHubKernelDownload resolves concrete asset URLs and SHA-256 digests
 // on the panel so NAT/lite nodes never have to hit api.github.com themselves.
 func resolveGitHubKernelDownload(info kernel.Info, requestedVersion, proxy string, download map[string]interface{}) map[string]interface{} {
+	return resolveGitHubKernelDownloadCached(info, requestedVersion, proxy, download, true)
+}
+
+func resolveGitHubKernelDownloadCached(info kernel.Info, requestedVersion, proxy string, download map[string]interface{}, allowNetwork bool) map[string]interface{} {
 	gh, ok := download["github"].(map[string]interface{})
 	if !ok {
 		return download
@@ -2384,9 +2438,21 @@ func resolveGitHubKernelDownload(info kernel.Info, requestedVersion, proxy strin
 		return download
 	}
 	tag, _ := gh["tag"].(string)
-	rel, err := fetchKernelReleaseDetail(repo, tag)
-	if err != nil {
-		return download
+	var (
+		rel kernelReleaseDetail
+		err error
+	)
+	if allowNetwork {
+		rel, err = fetchKernelReleaseDetail(repo, tag)
+		if err != nil {
+			return download
+		}
+	} else {
+		var ok bool
+		rel, ok = cachedKernelReleaseDetail(repo, tag)
+		if !ok {
+			return download
+		}
 	}
 	version := strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v")
 	if version == "" {
@@ -2615,6 +2681,71 @@ func (h *Handler) checkKernelVersionFits(kernelID int64, kernelType, version str
 	return nil
 }
 
+func kernelNeedsBinaryDownload(k *model.NodeKernel, install bool) bool {
+	if k == nil {
+		return install
+	}
+	return install || k.InstalledVersion == "" || (k.Version != "latest" && !strings.Contains(k.InstalledVersion, k.Version))
+}
+
+// runBoundedIDs runs fn concurrently over unique positive IDs with bounded parallelism.
+func runBoundedIDs(ids []int64, limit int, fn func(int64) error) map[int64]error {
+	unique := make([]int64, 0, len(ids))
+	seen := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		if id > 0 && !seen[id] {
+			seen[id] = true
+			unique = append(unique, id)
+		}
+	}
+	if len(unique) == 0 {
+		return nil
+	}
+	if len(unique) == 1 {
+		if err := fn(unique[0]); err != nil {
+			return map[int64]error{unique[0]: err}
+		}
+		return nil
+	}
+	if limit <= 0 {
+		limit = maxConcurrentKernelPushes
+	}
+	sem := make(chan struct{}, limit)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var errs map[int64]error
+	for _, id := range unique {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(id int64) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if err := fn(id); err != nil {
+				mu.Lock()
+				if errs == nil {
+					errs = make(map[int64]error)
+				}
+				errs[id] = err
+				mu.Unlock()
+			}
+		}(id)
+	}
+	wg.Wait()
+	return errs
+}
+
+func (h *Handler) applyKernelsConcurrent(kernelIDs []int64, install bool) map[int64]error {
+	return runBoundedIDs(kernelIDs, maxConcurrentKernelPushes, func(id int64) error {
+		return h.applyKernel(id, install)
+	})
+}
+
+func (h *Handler) syncNodePortMuxesConcurrent(nodeIDs []int64) map[int64]error {
+	return runBoundedIDs(nodeIDs, maxConcurrentKernelPushes, func(nodeID int64) error {
+		return h.syncNodePortMuxIfEnabled(nodeID)
+	})
+}
+
 // applyKernel pushes the current configuration of a kernel to its node. An
 // offline node is not an error for persistence: the kernel stays pending and
 // is reconciled when the agent reconnects.
@@ -2633,7 +2764,8 @@ func (h *Handler) applyKernelWith(kernelID int64, install bool, realmOverride ma
 	if k == nil {
 		return errors.New("内核不存在")
 	}
-	payload, hash, err := h.buildKernelApplyPayloadWith(k, realmOverride)
+	needsDownload := kernelNeedsBinaryDownload(k, install)
+	payload, hash, err := h.buildKernelApplyPayloadWithOptions(k, realmOverride, nil, needsDownload)
 	now := time.Now().UnixMilli()
 	if err != nil {
 		_ = h.repo.UpdateNodeKernelFields(k.ID, map[string]interface{}{
@@ -2644,8 +2776,10 @@ func (h *Handler) applyKernelWith(kernelID int64, install bool, realmOverride ma
 	_ = h.repo.UpdateNodeKernelFields(k.ID, map[string]interface{}{"config_hash": hash, "updated_time": now})
 
 	timeout := kernelCommandTimeout
-	if install || k.InstalledVersion == "" || k.Version != "latest" && !strings.Contains(k.InstalledVersion, k.Version) {
+	if install {
 		timeout = kernelApplyTimeout
+	} else if needsDownload {
+		timeout = kernelAutoDownloadTimeout
 	}
 	res, err := h.sendNodeCommandWithTimeout(k.NodeID, "KernelApply", payload, timeout, false, false)
 	now = time.Now().UnixMilli()

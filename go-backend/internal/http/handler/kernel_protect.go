@@ -261,13 +261,21 @@ func (h *Handler) refreshWhitelistsForDialerNode(dialerNodeID int64) {
 			muxNodeIDs[row.NodeID] = true
 		}
 	}
+	kIDs := make([]int64, 0, len(kernelIDs))
 	for kernelID := range kernelIDs {
-		if err := h.applyKernel(kernelID, false); err != nil {
+		kIDs = append(kIDs, kernelID)
+	}
+	if errs := h.applyKernelsConcurrent(kIDs, false); len(errs) > 0 {
+		for kernelID, err := range errs {
 			log.Printf("whitelist refresh on node ip change failed kernel_id=%d dialer_node=%d err=%v", kernelID, dialerNodeID, err)
 		}
 	}
+	mIDs := make([]int64, 0, len(muxNodeIDs))
 	for muxNodeID := range muxNodeIDs {
-		if err := h.syncNodePortMuxIfEnabled(muxNodeID); err != nil {
+		mIDs = append(mIDs, muxNodeID)
+	}
+	if errs := h.syncNodePortMuxesConcurrent(mIDs); len(errs) > 0 {
+		for muxNodeID, err := range errs {
 			log.Printf("port mux whitelist refresh on node ip change failed node_id=%d dialer_node=%d err=%v", muxNodeID, dialerNodeID, err)
 		}
 	}

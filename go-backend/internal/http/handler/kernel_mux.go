@@ -559,9 +559,11 @@ func (h *Handler) nodePortMuxSave(w http.ResponseWriter, r *http.Request) {
 			ids = append(ids, id)
 		}
 		sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-		for _, kid := range ids {
-			if err := h.applyKernel(kid, false); err != nil {
-				warnings = append(warnings, "下发内核配置失败: "+err.Error())
+		if errs := h.applyKernelsConcurrent(ids, false); len(errs) > 0 {
+			for _, kid := range ids {
+				if err := errs[kid]; err != nil {
+					warnings = append(warnings, "下发内核配置失败: "+err.Error())
+				}
 			}
 		}
 	}

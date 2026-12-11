@@ -406,11 +406,18 @@ func (h *Handler) nodeGroupSave(w http.ResponseWriter, r *http.Request) {
 		}
 		g.Inx, g.CreatedTime = old.Inx, old.CreatedTime
 		// The subscriptions drawing from it may gain or lose inbounds:
-		// their credentials move with them.
+		// compute each subscription's symmetric diff independently so another
+		// subscription sharing the same inbound through a second group cannot
+		// mask a credential removal here.
 		users := subscriptionsUsingGroup(subs, g.ID)
-		push = shareInboundIDs(c, users)
+		beforeBySub := make([][]int64, len(users))
+		for i := range users {
+			beforeBySub[i] = c.inboundIDs(&users[i])
+		}
 		c.groups[g.ID] = g
-		push = append(push, shareInboundIDs(c, users)...)
+		for i := range users {
+			push = unionInt64(push, symmetricDiffInt64(beforeBySub[i], c.inboundIDs(&users[i])))
+		}
 	} else {
 		g.Inx, g.CreatedTime = len(c.groups)+1, now
 	}
