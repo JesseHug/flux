@@ -22,6 +22,7 @@ var sensitiveJSONKeys = map[string]bool{
 	"api_token":         true,
 	"access_key_secret": true,
 	"shadowTlsPassword": true,
+	"echServerKeys":     true,
 	"key":               true,
 	"key_path":          false,
 	"certificate":       true,

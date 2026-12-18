@@ -57,6 +57,9 @@ type CDNConfig struct {
 	CustomEntries  string `json:"customEntries,omitempty"`
 	KeepOriginHost bool   `json:"keepOriginHost,omitempty"`
 	OnlyCFOrigin   bool   `json:"onlyCfOrigin,omitempty"`
+	ECHEnabled     bool   `json:"echEnabled,omitempty"`
+	ECHConfigList  string `json:"echConfigList,omitempty"`
+	ECHQuerySNI    string `json:"echQuerySni,omitempty"`
 }
 
 func IsCFHTTPSPort(port int) bool {
@@ -141,6 +144,30 @@ func NormalizeCDNConfig(in Inbound, cfg *CDNConfig) error {
 	if len(cfg.CustomEntries) > maxCDNCustomEntriesBytes {
 		return errors.New("自定义优选列表过大")
 	}
+	if !cfg.ECHEnabled {
+		cfg.ECHConfigList = ""
+		cfg.ECHQuerySNI = ""
+	} else {
+		if !cfg.EffectiveEdgeTLS(cfg.EdgePort) {
+			return errors.New("Cloudflare CDN 开启 ECH 时边缘端口必须开启 TLS")
+		}
+		cfg.ECHQuerySNI = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(cfg.ECHQuerySNI), "."))
+		if cfg.ECHQuerySNI != "" && (len(cfg.ECHQuerySNI) > 255 || !hostPattern.MatchString(cfg.ECHQuerySNI)) {
+			return errors.New("Cloudflare CDN ECH 查询域名格式错误")
+		}
+		cfg.ECHConfigList = strings.TrimSpace(cfg.ECHConfigList)
+		if cfg.ECHConfigList != "" {
+			cfgB64, dohSpec, err := NormalizeECHDoHOrConfig(cfg.ECHConfigList)
+			if err != nil {
+				return err
+			}
+			if dohSpec != "" {
+				cfg.ECHConfigList = dohSpec
+			} else {
+				cfg.ECHConfigList = cfgB64
+			}
+		}
+	}
 	return nil
 }
 
@@ -176,6 +203,11 @@ func ApplyCDNToEndpoint(base Endpoint, cfg CDNConfig, host string, port int, nam
 	}
 	e.Port = port
 	e.Inbound.Transport.Host = cfg.Domain
+	// Origin server ECH settings apply only to direct origin handshakes, never CDN edges.
+	e.Inbound.Security.ECHEnabled = false
+	e.Inbound.Security.ECHPublicName = ""
+	e.Inbound.Security.ECHServerKeys = ""
+	e.Inbound.Security.ECHConfigList = ""
 
 	if cfg.EffectiveEdgeTLS(port) {
 		e.Inbound.Security.Type = SecurityTLS
@@ -194,11 +226,21 @@ func ApplyCDNToEndpoint(base Endpoint, cfg CDNConfig, host string, port int, nam
 			}
 		}
 		e.TrustedEdgeTLS = true
+		if cfg.ECHEnabled {
+			e.CDNECH = &CDNECHOptions{
+				Enabled:    true,
+				ConfigList: cfg.ECHConfigList,
+				QuerySNI:   cfg.ECHQuerySNI,
+			}
+		} else {
+			e.CDNECH = nil
+		}
 	} else {
 		e.Inbound.Security.Type = SecurityNone
 		e.Inbound.Security.SNI = ""
 		e.Inbound.Security.ALPN = nil
 		e.TrustedEdgeTLS = false
+		e.CDNECH = nil
 	}
 	return e
 }

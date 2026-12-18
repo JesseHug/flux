@@ -144,7 +144,12 @@ func networkHasTCP(netSpec string) bool {
 // NodePortMux, or "" if the inbound has no TLS-ClientHello SNI layer.
 func inboundMuxSNI(in kernel.Inbound) string {
 	switch in.Security.Type {
-	case kernel.SecurityTLS, kernel.SecurityReality, kernel.SecurityShadowTLS:
+	case kernel.SecurityTLS:
+		if in.Security.ECHEnabled && strings.TrimSpace(in.Security.ECHPublicName) != "" {
+			return normalizeMuxSNI(in.Security.ECHPublicName)
+		}
+		return normalizeMuxSNI(in.Security.SNI)
+	case kernel.SecurityReality, kernel.SecurityShadowTLS:
 		return normalizeMuxSNI(in.Security.SNI)
 	default:
 		return ""

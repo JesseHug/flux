@@ -133,6 +133,12 @@ type Security struct {
 
 	// ShadowTLS v3: SNI is the handshake site, this is the shared secret.
 	ShadowTLSPassword string `json:"shadowTlsPassword,omitempty"`
+
+	// ECH (TLS 1.3 Encrypted Client Hello) for server-side TLS inbounds.
+	ECHEnabled    bool   `json:"echEnabled,omitempty"`
+	ECHPublicName string `json:"echPublicName,omitempty"`
+	ECHServerKeys string `json:"echServerKeys,omitempty"`
+	ECHConfigList string `json:"echConfigList,omitempty"`
 }
 
 // Inbound is the kernel-independent description of one listening service.
@@ -777,6 +783,9 @@ func normalizeSecurity(in *Inbound) error {
 		sec.RealityServerNames = nil
 		sec.RealityFallbackPort = 0
 		sec.ShadowTLSPassword = ""
+		if !sec.ECHEnabled {
+			sec.ECHPublicName, sec.ECHServerKeys, sec.ECHConfigList = "", "", ""
+		}
 		quic := in.Protocol == ProtocolHysteria2 || in.Protocol == ProtocolTUIC
 		if quic {
 			sec.ALPN = []string{"h3"}
@@ -825,15 +834,48 @@ func normalizeSecurity(in *Inbound) error {
 			}
 		case CertModeACME:
 			sec.CertPEM, sec.KeyPEM, sec.CertFile, sec.KeyFile = "", "", "", ""
-			return normalizeACME(sec)
+			if err := normalizeACME(sec); err != nil {
+				return err
+			}
 		default:
 			return fmt.Errorf("未知证书模式 %s", sec.CertMode)
+		}
+		if sec.ECHEnabled {
+			if in.Protocol == ProtocolNaive {
+				return errors.New("NaïveProxy 入站暂不支持开启服务端 ECH")
+			}
+			sec.ECHPublicName = strings.ToLower(strings.TrimSpace(sec.ECHPublicName))
+			sec.ECHServerKeys = strings.TrimSpace(sec.ECHServerKeys)
+			if sec.ECHServerKeys != "" {
+				keysB64, cfgB64, pub, _, err := ParseECHServerKeys(sec.ECHServerKeys)
+				if err != nil {
+					return err
+				}
+				sec.ECHServerKeys = keysB64
+				sec.ECHConfigList = cfgB64
+				if pub != "" {
+					sec.ECHPublicName = pub
+				}
+			} else {
+				if sec.ECHPublicName == "" {
+					sec.ECHPublicName = DefaultECHPublicName
+				}
+				keysB64, cfgB64, err := GenerateECHKeySet(sec.ECHPublicName)
+				if err != nil {
+					return err
+				}
+				sec.ECHServerKeys = keysB64
+				sec.ECHConfigList = cfgB64
+			}
+		} else {
+			sec.ECHPublicName, sec.ECHServerKeys, sec.ECHConfigList = "", "", ""
 		}
 		return nil
 	case SecurityReality:
 		sec.CertMode, sec.CertPEM, sec.KeyPEM, sec.CertFile, sec.KeyFile = "", "", "", "", ""
 		sec.ACMEEmail, sec.ACMEDNS, sec.ACMEDNSKey, sec.ACMEDNSSecret = "", "", "", ""
 		sec.ShadowTLSPassword = ""
+		sec.ECHEnabled, sec.ECHPublicName, sec.ECHServerKeys, sec.ECHConfigList = false, "", "", ""
 		if sec.RealityXver < 0 || sec.RealityXver > 2 {
 			return errors.New("Reality xver 仅支持 0、1 或 2")
 		}
@@ -956,6 +998,8 @@ func Regenerate(kernelType string, in *Inbound) error {
 	in.Security.CertPEM = ""
 	in.Security.KeyPEM = ""
 	in.Security.ShadowTLSPassword = ""
+	in.Security.ECHServerKeys = ""
+	in.Security.ECHConfigList = ""
 	return Normalize(kernelType, in)
 }
 

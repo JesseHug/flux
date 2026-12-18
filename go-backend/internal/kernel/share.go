@@ -46,6 +46,81 @@ type Endpoint struct {
 	// Cloudflare Universal SSL) so clients verify the edge certificate even
 	// when the origin uses a self-signed certificate.
 	TrustedEdgeTLS bool
+	// CDNECH carries Cloudflare CDN client ECH preferences so clients encrypt
+	// their ClientHello SNI when dialing CDN edges without configuring ECH on the origin.
+	CDNECH *CDNECHOptions
+}
+
+// CDNECHOptions configures client-side ECH for Cloudflare CDN endpoints.
+type CDNECHOptions struct {
+	Enabled    bool
+	ConfigList string // canonical Base64 ECHConfigList or DoH URL (empty = dynamic DNS HTTPS)
+	QuerySNI   string // optional custom query domain
+}
+
+func (e Endpoint) clientECH() (enabled bool, configB64, dohSpec, querySNI string) {
+	if e.CDNECH != nil && e.CDNECH.Enabled {
+		cfg, doh, err := NormalizeECHDoHOrConfig(e.CDNECH.ConfigList)
+		if err == nil {
+			return true, cfg, doh, strings.TrimSpace(e.CDNECH.QuerySNI)
+		}
+		return true, "", "", strings.TrimSpace(e.CDNECH.QuerySNI)
+	}
+	if e.Inbound.Security.Type == SecurityTLS && e.Inbound.Security.ECHEnabled && e.Inbound.Security.ECHConfigList != "" {
+		return true, e.Inbound.Security.ECHConfigList, "", ""
+	}
+	return false, "", "", ""
+}
+
+func shareECHParam(e Endpoint) string {
+	enabled, cfgB64, dohSpec, querySNI := e.clientECH()
+	if !enabled {
+		return ""
+	}
+	if cfgB64 != "" {
+		return cfgB64
+	}
+	if dohSpec != "" {
+		if strings.Contains(dohSpec, "+") {
+			return dohSpec
+		}
+		return firstNonEmptyString(querySNI, DefaultECHPublicName) + "+" + dohSpec
+	}
+	return firstNonEmptyString(querySNI, DefaultECHPublicName) + "+" + DefaultECHDoH
+}
+
+func appendClashECH(p yamlNode, e Endpoint) yamlNode {
+	enabled, cfgB64, _, querySNI := e.clientECH()
+	if !enabled {
+		return p
+	}
+	eo := yamlNode{{"enable", true}}
+	if cfgB64 != "" {
+		eo = append(eo, yamlField{"config", cfgB64})
+	} else if querySNI != "" {
+		eo = append(eo, yamlField{"query-server-name", querySNI})
+	}
+	return append(p, yamlField{"ech-opts", eo})
+}
+
+func stripYAMLField(n yamlNode, key string) yamlNode {
+	has := false
+	for _, f := range n {
+		if f.Key == key {
+			has = true
+			break
+		}
+	}
+	if !has {
+		return n
+	}
+	out := make(yamlNode, 0, len(n)-1)
+	for _, f := range n {
+		if f.Key != key {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // hopRange is the port-hopping range clients may use for this endpoint.
@@ -156,6 +231,9 @@ func ShareURI(e Endpoint) (string, bool) {
 		if lo, hi := e.hopRange(); lo > 0 {
 			q.Set("mport", fmt.Sprintf("%d-%d", lo, hi)) // v2rayN / NekoBox convention
 		}
+		if ech := shareECHParam(e); ech != "" {
+			q.Set("ech", ech)
+		}
 		return fmt.Sprintf("hysteria2://%s@%s/?%s#%s", url.PathEscape(in.Settings.Password), hostPort(e.Host, e.Port),
 			q.Encode(), url.PathEscape(e.Name)), true
 	case ProtocolTUIC:
@@ -166,6 +244,9 @@ func ShareURI(e Endpoint) (string, bool) {
 		q.Set("udp_relay_mode", "native")
 		if e.selfSigned() {
 			q.Set("allow_insecure", "1")
+		}
+		if ech := shareECHParam(e); ech != "" {
+			q.Set("ech", ech)
 		}
 		return fmt.Sprintf("tuic://%s:%s@%s?%s#%s", in.Settings.UUID, url.PathEscape(in.Settings.Password),
 			hostPort(e.Host, e.Port), q.Encode(), url.PathEscape(e.Name)), true
@@ -184,6 +265,9 @@ func ShareURI(e Endpoint) (string, bool) {
 		if e.selfSigned() {
 			q.Set("insecure", "1")
 			q.Set("allowInsecure", "1")
+		}
+		if ech := shareECHParam(e); ech != "" {
+			q.Set("ech", ech)
 		}
 		return fmt.Sprintf("anytls://%s@%s/?%s#%s", url.PathEscape(in.Settings.Password), hostPort(e.Host, e.Port),
 			q.Encode(), url.PathEscape(e.Name)), true
@@ -285,6 +369,9 @@ func addSecurityQuery(q url.Values, e Endpoint) {
 		}
 		if e.selfSigned() {
 			q.Set("allowInsecure", "1")
+		}
+		if ech := shareECHParam(e); ech != "" {
+			q.Set("ech", ech)
 		}
 	}
 }
@@ -419,6 +506,9 @@ func ClashProxy(e Endpoint) (yamlNode, bool) {
 		}
 		if e.selfSigned() {
 			p = append(p, yamlField{"skip-cert-verify", true})
+		}
+		if sec.Type == SecurityTLS {
+			p = appendClashECH(p, e)
 		}
 	}
 	return p, true
@@ -588,6 +678,15 @@ func singboxOutbound(e Endpoint) (map[string]interface{}, bool) {
 		}
 		if e.selfSigned() {
 			tls["insecure"] = true
+		}
+		if in.Protocol != ProtocolNaive {
+			if enabled, configB64, _, _ := e.clientECH(); enabled {
+				echObj := map[string]interface{}{"enabled": true}
+				if configB64 != "" {
+					echObj["config"] = pemLines(ECHConfigListPEM(configB64))
+				}
+				tls["ech"] = echObj
+			}
 		}
 		o["tls"] = tls
 	}
@@ -914,6 +1013,9 @@ func clashProfile(endpoints []Endpoint, withRegions bool, opts SubOptions, stash
 			if stash && stashSkips(Proxy(yamlToMap(p))) {
 				continue
 			}
+			if stash {
+				p = stripYAMLField(p, "ech-opts")
+			}
 			rendered = append(rendered, e)
 			nodes = append(nodes, p)
 		}
@@ -1206,5 +1308,6 @@ func clashQUICFamily(e Endpoint) yamlNode {
 	if e.selfSigned() {
 		p = append(p, yamlField{"skip-cert-verify", true})
 	}
+	p = appendClashECH(p, e)
 	return p
 }

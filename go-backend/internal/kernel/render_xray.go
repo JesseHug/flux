@@ -204,6 +204,10 @@ func xrayStream(in Inbound) obj {
 				"key":         pemLines(sec.KeyPEM),
 			}}
 		}
+		if sec.ECHEnabled && sec.ECHServerKeys != "" {
+			tls["minVersion"] = "1.3"
+			tls["echServerKeys"] = sec.ECHServerKeys
+		}
 		stream["tlsSettings"] = tls
 	case SecurityReality:
 		dest := sec.RealityDest

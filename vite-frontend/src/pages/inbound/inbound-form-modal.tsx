@@ -6,7 +6,7 @@ import type {
   NodeApiItem,
 } from "@/api/types";
 
-import { AlertTriangle, ChevronDown, ChevronRight } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, Copy } from "lucide-react";
 import { useMemo, useState } from "react";
 import toast from "react-hot-toast";
 
@@ -1013,6 +1013,91 @@ export function InboundFormModal({
                           onChange={(e) => set("alpn", e.target.value)}
                         />
                       ))}
+                    {form.protocol !== "naive" && (
+                      <div className="space-y-3 border-t border-divider/60 pt-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="text-sm font-medium">
+                              服务端 ECH（加密 ClientHello）
+                            </p>
+                            <p className="text-xs text-default-500">
+                              TLS 1.3 加密真实 SNI，外层仅暴露公开域名（支持
+                              Xray / sing-box 入站与 Mihomo / sing-box / Xray
+                              客户端）
+                            </p>
+                          </div>
+                          <Switch
+                            isSelected={form.echEnabled}
+                            size="sm"
+                            onValueChange={(v) => set("echEnabled", v)}
+                          />
+                        </div>
+                        {form.echEnabled && (
+                          <div className="space-y-3">
+                            {form.cdnEnabled && (
+                              <p className="rounded-md bg-warning/10 px-2.5 py-2 text-xs text-warning-700 dark:text-warning-400">
+                                提示：已启用 Cloudflare CDN 的节点在客户端连接
+                                CF 边缘时使用下方「启用客户端
+                                ECH」，服务端此处仅作用于直连/中转源站。
+                              </p>
+                            )}
+                            <Input
+                              description="握手外层明文展示的公开域名；若下方粘贴已有私钥将自动与私钥内嵌域名同步"
+                              label="外层公开域名 (Public Name)"
+                              placeholder="cloudflare-ech.com"
+                              value={form.echPublicName}
+                              variant="bordered"
+                              onChange={(e) =>
+                                set("echPublicName", e.target.value)
+                              }
+                            />
+                            <Textarea
+                              description="可留空由面板自动生成；重新生成密钥请使用列表菜单「重置凭据」"
+                              label="ECH 服务端密钥（可选）"
+                              minRows={2}
+                              placeholder={
+                                isEdit && form.echKeysSet
+                                  ? "已保存服务端 ECH 密钥，留空不修改（修改公开域名后自动重新生成）"
+                                  : "留空自动生成；支持粘贴 Base64 或 BEGIN ECH KEYS PEM"
+                              }
+                              value={form.echServerKeys}
+                              variant="bordered"
+                              onChange={(e) =>
+                                set("echServerKeys", e.target.value)
+                              }
+                            />
+                            {form.echConfigList && (
+                              <div className="flex items-end gap-2">
+                                <Input
+                                  readOnly
+                                  label="ECH ConfigList (客户端公钥)"
+                                  value={form.echConfigList}
+                                  variant="bordered"
+                                />
+                                <Button
+                                  isIconOnly
+                                  aria-label="复制 ECH ConfigList"
+                                  size="sm"
+                                  variant="bordered"
+                                  onPress={() => {
+                                    void navigator.clipboard
+                                      ?.writeText(form.echConfigList)
+                                      .then(() =>
+                                        toast.success("已复制 ECH ConfigList"),
+                                      )
+                                      .catch(() =>
+                                        toast.error("复制失败，请手动复制"),
+                                      );
+                                  }}
+                                >
+                                  <Copy className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1210,6 +1295,52 @@ export function InboundFormModal({
                               </p>
                             ) : null}
                           </div>
+                        </div>
+                        <div className="space-y-3 border-t border-divider/60 pt-3">
+                          <div className="flex items-start gap-2">
+                            <Switch
+                              isDisabled={form.cdnEdgeTls === "off"}
+                              isSelected={
+                                form.cdnEdgeTls !== "off" && form.cdnEchEnabled
+                              }
+                              size="sm"
+                              onValueChange={(v) => set("cdnEchEnabled", v)}
+                            />
+                            <div>
+                              <p className="text-sm">
+                                启用客户端 ECH（隐藏 CDN 真实 SNI）
+                              </p>
+                              <p className="text-xs text-default-500">
+                                Cloudflare 边缘原生支持 ECH：源站无需配置 ECH
+                                密钥，Mihomo / sing-box / Xray
+                                订阅自动开启加密握手
+                              </p>
+                            </div>
+                          </div>
+                          {form.cdnEdgeTls !== "off" && form.cdnEchEnabled && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <Input
+                                description="DNS HTTPS 记录查询域名；Mihomo 留空默认使用 CDN 域名"
+                                label="ECH 查询域名（可选）"
+                                placeholder="cloudflare-ech.com 或留空"
+                                value={form.cdnEchQuerySni}
+                                variant="bordered"
+                                onChange={(e) =>
+                                  set("cdnEchQuerySni", e.target.value)
+                                }
+                              />
+                              <Input
+                                description="留空由 Mihomo/sing-box 自动查 DNS；Xray 分享链接默认用阿里 DoH"
+                                label="ECH 配置或 DoH（可选）"
+                                placeholder="https://dns.alidns.com/dns-query 或 Base64"
+                                value={form.cdnEchConfigList}
+                                variant="bordered"
+                                onChange={(e) =>
+                                  set("cdnEchConfigList", e.target.value)
+                                }
+                              />
+                            </div>
+                          )}
                         </div>
                       </div>
                     )}

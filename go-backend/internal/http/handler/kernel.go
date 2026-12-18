@@ -156,6 +156,8 @@ type kernelSecurityView struct {
 	CertPEM       string `json:"certPem,omitempty"`
 	KeyPEM        string `json:"keyPem,omitempty"`
 	CertPEMSet    bool   `json:"certPemSet,omitempty"`
+	ECHServerKeys string `json:"echServerKeys,omitempty"`
+	ECHKeysSet    bool   `json:"echKeysSet,omitempty"`
 	ACMEDNSKey    string `json:"acmeDnsKey,omitempty"`
 	ACMEDNSSecret string `json:"acmeDnsSecret,omitempty"`
 	ACMEDNSSet    bool   `json:"acmeDnsSet,omitempty"`
@@ -166,6 +168,7 @@ type kernelSecurityView struct {
 type inboundSecurityRequest struct {
 	kernel.Security
 	CertPEMSet bool `json:"certPemSet,omitempty"`
+	ECHKeysSet bool `json:"echKeysSet,omitempty"`
 	ACMEDNSSet bool `json:"acmeDnsSet,omitempty"`
 }
 
@@ -688,7 +691,7 @@ func (h *Handler) inboundList(w http.ResponseWriter, r *http.Request) {
 			Network:            in.NetworkOn(k.KernelType),
 			Settings:           in.Settings,
 			Transport:          in.Transport,
-			Security:           kernelSecurityView{Security: in.Security, CertPEMSet: in.Security.CertPEM != "" && in.Security.KeyPEM != "", ACMEDNSSet: in.Security.ACMEDNSKey != ""},
+			Security:           kernelSecurityView{Security: in.Security, CertPEMSet: in.Security.CertPEM != "" && in.Security.KeyPEM != "", ECHKeysSet: in.Security.ECHServerKeys != "", ACMEDNSSet: in.Security.ACMEDNSKey != ""},
 			Extra:              row.Extra,
 			ShareHost:          row.ShareHost,
 			ShareAddressMode:   inboundShareMode(&row),
@@ -1127,6 +1130,14 @@ func (h *Handler) saveManagedInbound(w http.ResponseWriter, row model.NodeInboun
 			if sec.Type == old.Security.Type && sec.CertMode == old.Security.CertMode &&
 				sec.CertPEM == "" && sec.KeyPEM == "" {
 				sec.CertPEM, sec.KeyPEM = old.Security.CertPEM, old.Security.KeyPEM
+			}
+			if sec.Type == kernel.SecurityTLS && sec.ECHEnabled && strings.TrimSpace(sec.ECHServerKeys) == "" && old.Security.ECHEnabled {
+				pub := strings.ToLower(strings.TrimSpace(sec.ECHPublicName))
+				if pub == "" || pub == old.Security.ECHPublicName {
+					sec.ECHServerKeys = old.Security.ECHServerKeys
+					sec.ECHConfigList = old.Security.ECHConfigList
+					sec.ECHPublicName = old.Security.ECHPublicName
+				}
 			}
 			if sec.CertMode == kernel.CertModeACME && sec.ACMEDNS == old.Security.ACMEDNS &&
 				sec.ACMEDNSKey == "" && sec.ACMEDNSSecret == "" {

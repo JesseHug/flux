@@ -246,6 +246,11 @@ export interface InboundForm {
   acmeDnsKey: string;
   acmeDnsSecret: string;
   acmeDnsSet: boolean;
+  echEnabled: boolean;
+  echPublicName: string;
+  echServerKeys: string;
+  echConfigList: string;
+  echKeysSet: boolean;
   shareAddressMode: "auto" | "ipv4" | "ipv6" | "dual" | "custom";
   shareHost: string;
   sharePort: string;
@@ -278,6 +283,9 @@ export interface InboundForm {
   cdnCustomEntries: string;
   cdnKeepOriginHost: boolean;
   cdnOnlyCfOrigin: boolean;
+  cdnEchEnabled: boolean;
+  cdnEchConfigList: string;
+  cdnEchQuerySni: string;
 }
 
 export interface Preset {
@@ -581,6 +589,11 @@ export function emptyForm(
     acmeDnsKey: "",
     acmeDnsSecret: "",
     acmeDnsSet: false,
+    echEnabled: false,
+    echPublicName: "",
+    echServerKeys: "",
+    echConfigList: "",
+    echKeysSet: false,
     shareAddressMode: "auto",
     shareHost: "",
     sharePort: "",
@@ -604,6 +617,9 @@ export function emptyForm(
     cdnCustomEntries: "",
     cdnKeepOriginHost: true,
     cdnOnlyCfOrigin: false,
+    cdnEchEnabled: false,
+    cdnEchConfigList: "",
+    cdnEchQuerySni: "",
   };
 }
 
@@ -726,6 +742,11 @@ export function formFromItem(item: InboundApiItem): InboundForm {
     acmeDnsKey: "",
     acmeDnsSecret: "",
     acmeDnsSet: Boolean(item.security.acmeDnsSet),
+    echEnabled: Boolean(item.security.echEnabled),
+    echPublicName: item.security.echPublicName ?? "",
+    echServerKeys: "",
+    echConfigList: item.security.echConfigList ?? "",
+    echKeysSet: Boolean(item.security.echKeysSet),
     shareAddressMode:
       item.shareAddressMode ?? (item.shareHost ? "custom" : "auto"),
     shareHost: item.shareHost,
@@ -756,6 +777,9 @@ export function formFromItem(item: InboundApiItem): InboundForm {
     cdnCustomEntries: item.cdn?.customEntries ?? "",
     cdnKeepOriginHost: item.cdn?.keepOriginHost ?? true,
     cdnOnlyCfOrigin: Boolean(item.cdn?.onlyCfOrigin),
+    cdnEchEnabled: Boolean(item.cdn?.echEnabled),
+    cdnEchConfigList: item.cdn?.echConfigList ?? "",
+    cdnEchQuerySni: item.cdn?.echQuerySni ?? "",
   };
 }
 
@@ -978,6 +1002,16 @@ export function toPayload(form: InboundForm): InboundMutationPayload {
             acmeDnsSecret: form.acmeDnsSecret.trim() || undefined,
           }
         : {}),
+      ...(form.securityType === "tls" &&
+      form.protocol !== "naive" &&
+      form.echEnabled
+        ? {
+            echEnabled: true,
+            echPublicName: form.echPublicName.trim() || undefined,
+            // Empty keeps stored server keys on edit (or auto-generates on create).
+            echServerKeys: form.echServerKeys.trim() || undefined,
+          }
+        : {}),
     },
     extra: form.extra.trim(),
     shareAddressMode: form.shareAddressMode,
@@ -1014,6 +1048,13 @@ export function toPayload(form: InboundForm): InboundMutationPayload {
           customEntries: form.cdnCustomEntries.trim() || undefined,
           keepOriginHost: form.cdnKeepOriginHost,
           onlyCfOrigin: form.cdnOnlyCfOrigin,
+          ...(form.cdnEdgeTls !== "off" && form.cdnEchEnabled
+            ? {
+                echEnabled: true,
+                echQuerySni: form.cdnEchQuerySni.trim() || undefined,
+                echConfigList: form.cdnEchConfigList.trim() || undefined,
+              }
+            : {}),
         }
       : { enabled: false },
   };
@@ -1062,6 +1103,9 @@ export function describeInbound(item: InboundApiItem): string {
   }
   if (item.security.certMode === "acme") {
     parts.push("ACME");
+  }
+  if (item.security.echEnabled || item.cdn?.echEnabled) {
+    parts.push("ECH");
   }
   if (item.settings.obfsPassword) {
     parts.push("Salamander");

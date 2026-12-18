@@ -57,7 +57,7 @@ func shadowrocketProxies(endpoints []Endpoint) ([]interface{}, []string) {
 	for _, e := range endpoints {
 		if p, ok := ClashProxy(e); ok && !shadowrocketSkips(Proxy(yamlToMap(p))) {
 			rendered = append(rendered, e)
-			nodes = append(nodes, p)
+			nodes = append(nodes, stripYAMLField(p, "ech-opts"))
 		}
 	}
 	_, relays, chain := chainGroups(rendered)

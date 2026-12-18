@@ -377,6 +377,14 @@ func proxySingbox(e Endpoint) ([]map[string]interface{}, bool) {
 			if _, ok := t["utls"]; !ok {
 				t["utls"] = map[string]interface{}{"enabled": true, "fingerprint": "chrome"}
 			}
+		} else if eo := p.sub("ech-opts"); len(eo) > 0 && eo.flag("enable") {
+			echObj := map[string]interface{}{"enabled": true}
+			if cfg := eo.str("config"); cfg != "" {
+				if b64, _, err := ParseECHConfigList(cfg); err == nil {
+					echObj["config"] = pemLines(ECHConfigListPEM(b64))
+				}
+			}
+			t["ech"] = echObj
 		}
 		o["tls"] = t
 	}

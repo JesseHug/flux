@@ -350,6 +350,13 @@ func singboxTLS(in Inbound, acme *acmeProviders) (obj, error) {
 			tls["certificate"] = pemLines(sec.CertPEM)
 			tls["key"] = pemLines(sec.KeyPEM)
 		}
+		if sec.ECHEnabled && sec.ECHServerKeys != "" {
+			tls["min_version"] = "1.3"
+			tls["ech"] = obj{
+				"enabled": true,
+				"key":     pemLines(ECHServerKeysPEM(sec.ECHServerKeys)),
+			}
+		}
 		return tls, nil
 	case SecurityReality:
 		host, portStr, err := net.SplitHostPort(sec.RealityDest)

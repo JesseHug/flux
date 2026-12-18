@@ -795,6 +795,12 @@ export interface InboundSecurity {
   acmeDnsSecret?: string;
   /** List output only: DNS credentials are stored but not returned. */
   acmeDnsSet?: boolean;
+  echEnabled?: boolean;
+  echPublicName?: string;
+  echServerKeys?: string;
+  echConfigList?: string;
+  /** List output only: ECH server private keys are stored on the server. */
+  echKeysSet?: boolean;
 }
 
 export interface NodePortMuxRule {
@@ -985,6 +991,9 @@ export interface InboundCDNConfig {
   customEntries?: string;
   keepOriginHost?: boolean;
   onlyCfOrigin?: boolean;
+  echEnabled?: boolean;
+  echConfigList?: string;
+  echQuerySni?: string;
 }
 
 export interface CFPoolEntry {

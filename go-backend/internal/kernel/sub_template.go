@@ -690,6 +690,9 @@ func clashTemplateProxies(endpoints []Endpoint, hideRelays bool, opts SubOptions
 			if stash && stashSkips(Proxy(yamlToMap(p))) {
 				continue
 			}
+			if stash {
+				p = stripYAMLField(p, "ech-opts")
+			}
 			rendered = append(rendered, e)
 			nodes = append(nodes, p)
 		}

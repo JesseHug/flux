@@ -4,6 +4,17 @@
 
 完整的提交记录见 [GitHub Releases](https://github.com/JesseHug/flux/releases)。
 
+## 3.6.15
+
+2026-12-18
+
+- **新增全链路 ECH（Encrypted Client Hello）支持**：
+  - **自建服务端 ECH（Xray & sing-box）**：支持在 TLS 入站中开启 ECH 并指定外层公共域名（`echPublicName`），自动生成 X25519 ECH 密钥对与 `ECHConfigList`（支持自定义密钥、保留未变更私钥、修改外层域名或重置时自动轮换，并在列表与 `dryRun` 中隐藏/脱敏服务端私钥）；同步适配 443 SNI 端口复用（按外层 `echPublicName` 分流）及链式出站透传 `echConfigList`（见 [内核与协议](./guide/kernels.md)）
+  - **Cloudflare CDN 客户端 ECH**：在 Cloudflare CDN 配置中新增 `echEnabled`、`echQuerySni` 与 `echConfigList` / DoH 查询地址配置，边缘 TLS 生效时自动剥离源站 ECH 参数并将客户端配置导出到各订阅格式
+  - **多客户端订阅导出与兼容性保护**：Clash / Mihomo 导出 `ech-opts`、sing-box 出站导出 `tls.ech`、VLESS / Trojan / Hysteria2 / TUIC / AnyTLS 分享链接携带 `?ech=...`，外部导入节点含 `ech-opts` 时也可透传到 sing-box 出站；Stash 与 Shadowrocket 导出时自动剔除 `ech-opts`，避免客户端导入报错（见 [订阅](./guide/subscription.md)）
+  - **入站表单增强**：TLS 配置区新增服务端 ECH 开关、外层公共域名、只读 `ECH ConfigList` 复制与私钥管理；Cloudflare CDN 配置区新增客户端 ECH 选项
+- **升级**：只需升级面板（节点 Agent 无需升级）
+
 ## 3.6.14
 
 2026-12-11

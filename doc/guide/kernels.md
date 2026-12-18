@@ -100,3 +100,10 @@ sing-box 的 Snell 开启多用户后，只带 PSK、不带 userkey 的客户端
 - Snell 没有通用分享链接，**分享** 里显示 Surge 配置行（v6 为 `version=6`）
 - **订阅**：Surge 与 Clash / Mihomo 订阅都包含 Snell（含 v4–v6 与 ShadowTLS）；sing-box 订阅只给 1.14 及以上的客户端（面板按客户端上报的版本判断），旧客户端遇到 Snell 会整个配置加载失败，所以拿不到；Stash 与 Shadowrocket 仍只兼容旧版 Snell，不输出 v4–v6
 - **作为出站节点**：Snell 入站（两种内核搭的都行）可以被 sing-box 1.14 及以上内核的入站选作 [链式出站或分流去向](./routing.md)；Xray 不能连接 Snell
+
+## ECH（加密 ClientHello）
+
+TLS 入站支持开启 **ECH（Encrypted Client Hello）**，把真实 SNI 加密放进内层握手，外层仅展示公开域名（如 `cloudflare-ech.com`）：
+
+- **自建服务端 ECH**：Xray 与 sing-box 的 TLS 入站（除 NaïveProxy 外）均支持直接开启 **服务端 ECH**，留空私钥即可自动生成标准 X25519 ECH 密钥对与 `ECHConfigList` 公钥，**重置凭据** 会同步轮换 ECH 密钥对；若配合 **443 端口复用（SNI 分流）**，复用的路由域名匹配的是外层公开域名（`Public Name`）
+- **Cloudflare CDN 客户端 ECH**：启用 Cloudflare CDN 边缘 TLS 时，可单独开启 **客户端 ECH**，源站无需配置任何 ECH 私钥，由 Mihomo / sing-box / Xray 客户端直接与 Cloudflare 边缘建立 ECH 加密握手（支持留空自动查询 DNS HTTPS 记录，或指定 DoH / 静态 `ECHConfigList`）

@@ -233,6 +233,7 @@ type chainTarget struct {
 	PinSHA256      string
 	RealityPublic  string
 	RealityShortID string
+	ECHConfigList  string
 	// Encryption is the VLESS Encryption client setting ("" for none).
 	Encryption string
 }
@@ -292,6 +293,9 @@ func chainTargetFromInbound(e Endpoint) (chainTarget, error) {
 			return t, err
 		}
 		t.PinSHA256 = pin
+	}
+	if ech := shareECHParam(e); ech != "" {
+		t.ECHConfigList = ech
 	}
 	return t, nil
 }
@@ -440,6 +444,9 @@ func xrayChainOutbound(e Endpoint, tag string) (obj, error) {
 		}
 		if t.PinSHA256 != "" {
 			tls["pinnedPeerCertSha256"] = t.PinSHA256
+		}
+		if t.ECHConfigList != "" {
+			tls["echConfigList"] = t.ECHConfigList
 		}
 		stream["security"] = SecurityTLS
 		stream["tlsSettings"] = tls
