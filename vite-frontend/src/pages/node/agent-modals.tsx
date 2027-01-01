@@ -353,8 +353,8 @@ export function InstallCommandModal({
                 <li>
                   使用 host 网络，数据保存在宿主机{" "}
                   <code className={INLINE_CODE}>/etc/flux-agent</code>
-                  ；检测到旧版 <code className={INLINE_CODE}>flyx-agent</code> /
-                  本项目旧版 <code className={INLINE_CODE}>flux_agent</code>{" "}
+                  ；检测到本项目旧版{" "}
+                  <code className={INLINE_CODE}>flux_agent</code>{" "}
                   容器时会停止并提示先迁移，不影响{" "}
                   <code className={INLINE_CODE}>flux-panel / FLVX</code> 的{" "}
                   <code className={INLINE_CODE}>flux_agent</code> 容器。

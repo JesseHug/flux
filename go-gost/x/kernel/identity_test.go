@@ -38,8 +38,7 @@ func TestNftIdentityUsesLiveTablesWhenStateIsLost(t *testing.T) {
 
 func TestNftIdentityRefusesAmbiguousOrUnreadableTables(t *testing.T) {
 	for _, output := range []string{
-		"table inet flux_kernel\ntable inet flyx_kernel\n",
-		"table inet flyx_kernel\ntable inet flvx_kernel\n",
+		"table inet flux_kernel\ntable inet flvx_kernel\n",
 		"signal: segmentation fault (core dumped)",
 		"permission denied",
 	} {
@@ -118,7 +117,7 @@ func TestNewNftIdentity(t *testing.T) {
 	if n.state.Table != nftTable {
 		t.Fatalf("new table = %q", n.state.Table)
 	}
-	for _, table := range []string{nftTable, legacyFlyxNftTable, legacyNftTable} {
+	for _, table := range []string{nftTable, legacyNftTable} {
 		raw := []byte("table inet " + table + " {\n\tcounter uup_7 {\n\t\tpackets 1 bytes 123\n\t}\n}\n")
 		_, users, err := parseCounters(raw)
 		if err != nil || len(users) != 1 || users[0].Bytes != 123 {
@@ -163,7 +162,7 @@ func TestUninstallRemovesCurrentAndLegacyTables(t *testing.T) {
 	nftRunner = func(_ context.Context, _ string, args ...string) ([]byte, error) {
 		switch joined := strings.Join(args, " "); {
 		case joined == "list tables":
-			return []byte("table inet flux_kernel\ntable inet flyx_kernel\ntable inet flvx_kernel\ntable inet firewalld\ntable ip nat\n"), nil
+			return []byte("table inet flux_kernel\ntable inet flvx_kernel\ntable inet firewalld\ntable ip nat\n"), nil
 		case strings.HasPrefix(joined, "delete table inet "):
 			deleted = append(deleted, args[3])
 			return nil, nil
@@ -176,7 +175,7 @@ func TestUninstallRemovesCurrentAndLegacyTables(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Tables of other software are never touched.
-	if strings.Join(deleted, ",") != "flux_kernel,flyx_kernel,flvx_kernel" {
+	if strings.Join(deleted, ",") != "flux_kernel,flvx_kernel" {
 		t.Fatalf("deleted %v", deleted)
 	}
 

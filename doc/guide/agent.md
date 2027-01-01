@@ -35,7 +35,7 @@ docker run -d --name flux-agent \
 
 **调优**：容器默认改不了宿主机内核参数。在安装窗口的 Docker 页打开 **服务器调优** 开关，命令会额外加入 `--privileged`；宿主机重启后需要在面板重新应用一次。
 
-**查看日志**：新安装使用 `docker logs -f flux-agent`；旧安装继续使用 `docker logs -f flyx-agent` 或 `docker logs -f flux_agent`。旧目录 `/etc/flyx-agent`、`/etc/flux_agent` 和服务名在升级后仍会保留，详见 [命名兼容](./upgrade.md#flux-命名兼容)。
+**查看日志**：新安装使用 `docker logs -f flux-agent`；旧安装继续使用 `docker logs -f flux_agent`。旧目录 `/etc/flux_agent` 和服务名在升级后仍会保留，详见 [命名兼容](./upgrade.md#flux-命名兼容)。
 
 ## 用 Docker Compose 安装
 
@@ -43,7 +43,7 @@ docker run -d --name flux-agent \
 
 - 重复执行安装命令会更新 Compose 配置并重建容器
 - 启动前会检查并移除已存在的 `flux-agent` 容器，避免容器名冲突
-- 检测到旧版 `flyx-agent` / 本项目旧版 `flux_agent` 容器时会停止并提示先通过 Docker 安装方式完成迁移，避免新旧 agent 同时占用 host 网络；flux-panel / FLVX 的 `flux_agent` 容器不受影响
+- 检测到本项目旧版 `flux_agent` 容器时会停止并提示先通过 Docker 安装方式完成迁移，避免新旧 agent 同时占用 host 网络；flux-panel / FLVX 的 `flux_agent` 容器不受影响
 - 需要服务器调优时，在安装窗口打开 **服务器调优**，Compose 配置会加入 `privileged: true`
 - Docker Compose 使用 `flux-agent` 容器名和 `/etc/flux-agent` 数据目录，不要和 Docker 模式或脚本安装的 agent 同时运行
 
@@ -144,10 +144,10 @@ wget -O install.sh https://github.com/JesseHug/flux/releases/latest/download/ins
 - 停止所有内核（Xray / sing-box 等），删除 agent 建的 nftables 规则（流量统计、入站白名单、端口跳跃）
 - 恢复 [服务器调优](#服务器调优) 前的系统参数和网卡队列，删除调优写入的 `/etc/sysctl.d/99-flux-tuning.conf` 和 `/etc/modules-load.d/flux-bbr.conf`
 - 使用 nftables 转发的服务器，面板会通过 SSH 清除它下发的转发规则
-- 脚本安装的 agent：停止并删除 systemd / OpenRC 服务，删除安装目录（`/etc/flux-agent`，旧安装为 `/etc/flyx-agent` 或 `/etc/flux_agent`）
+- 脚本安装的 agent：停止并删除 systemd / OpenRC 服务，删除安装目录（`/etc/flux-agent`，旧安装为 `/etc/flux_agent`）
 
 服务器离线时，面板先删除记录，等这台服务器的 agent 下次连上面板时再自动卸载（180 天内有效）。只想把服务器换到另一个面板时，取消勾选即可，服务器上的 agent 保持原样。
 
-**Docker 安装的 agent** 无法删除自己的容器：卸载后会清空数据目录里的配置和密钥，容器保留但不再连接面板。在服务器上执行 `docker rm -f flux-agent`（旧安装为 `flyx-agent` 或 `flux_agent`）删除容器即可；用 Docker Compose 安装的，执行 `docker compose -f /opt/docker/flux-agent/docker-compose.yaml down` 后删除 `/opt/docker/flux-agent` 目录（里面的 Compose 文件含有节点密钥）。
+**Docker 安装的 agent** 无法删除自己的容器：卸载后会清空数据目录里的配置和密钥，容器保留但不再连接面板。在服务器上执行 `docker rm -f flux-agent`（旧安装为 `flux_agent`）删除容器即可；用 Docker Compose 安装的，执行 `docker compose -f /opt/docker/flux-agent/docker-compose.yaml down` 后删除 `/opt/docker/flux-agent` 目录（里面的 Compose 文件含有节点密钥）。
 
 自动卸载需要 agent 3.4.2 及以上；更旧的 agent 会提示 **版本过旧**，请在服务器上运行安装脚本选择 **卸载**。

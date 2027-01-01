@@ -88,15 +88,13 @@ const cyberpunkTheme: ThemePackage = {
   css: `
     /* Cyberpunk neon glow on primary buttons */
     [data-flux-theme="cyberpunk"] .bg-primary,
-    [data-flyx-theme="cyberpunk"] .bg-primary,
     .bg-primary {
       box-shadow: 0 0 12px rgba(255, 0, 255, 0.4),
                   0 0 24px rgba(255, 0, 255, 0.15);
     }
 
     /* Neon border glow on cards */
-    [data-flux-theme="cyberpunk"] [class*="border"],
-    [data-flyx-theme="cyberpunk"] [class*="border"] {
+    [data-flux-theme="cyberpunk"] [class*="border"] {
       border-color: rgba(255, 0, 255, 0.15);
     }
 

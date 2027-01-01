@@ -138,7 +138,6 @@ export function activateTheme(id: string): void {
   if (pkg.css) {
     injectedStyleEl = document.createElement("style");
     injectedStyleEl.setAttribute("data-flux-theme", id);
-    injectedStyleEl.setAttribute("data-flyx-theme", id); // Existing theme packages.
     injectedStyleEl.setAttribute("data-flvx-theme", id); // Existing theme packages.
     injectedStyleEl.textContent = pkg.css;
     document.head.appendChild(injectedStyleEl);

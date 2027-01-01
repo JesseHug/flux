@@ -9,7 +9,7 @@ func TestOnlineIPTrackerXray(t *testing.T) {
 	tr := newOnlineIPTracker()
 	now := time.Unix(1700000000, 0)
 
-	// Routine accepted lines with email (both u<id>@flux/@flyx and u<id> for SOCKS/HTTP).
+	// Routine accepted lines with email (both u<id>@flux and u<id> for SOCKS/HTTP).
 	if !tr.ObserveLine("xray", "2026/01/02 15:04:05.123456 from 203.0.113.10:54321 accepted tcp:example.com:443 [in-1 -> user-5] email: u5@flux", now) {
 		t.Fatal("expected xray accepted line to be suppressed from logRing")
 	}

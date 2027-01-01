@@ -27,14 +27,8 @@ test("migrate recognized old packages without loading the skill twice", (t) => {
   fs.writeFileSync(path.join(oldFlvx, "package.json"), '{"name":"@flvx/skill-api"}');
   fs.symlinkSync(oldFlvx, path.join(root, "flvx-api"));
 
-  const oldFlyx = path.join(root, "old-flyx-package");
-  fs.mkdirSync(oldFlyx);
-  fs.writeFileSync(path.join(oldFlyx, "package.json"), '{"name":"@flyx/skill-api"}');
-  fs.symlinkSync(oldFlyx, path.join(root, "flyx-api"));
-
   install("link", root);
   assert.equal(fs.existsSync(path.join(root, "flvx-api")), false);
-  assert.equal(fs.existsSync(path.join(root, "flyx-api")), false);
   assert.equal(fs.realpathSync(path.join(root, "flux-api")), __dirname);
 });
 

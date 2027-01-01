@@ -16,7 +16,7 @@ const (
 // executable/service name handled in-place by upgrades and uninstallers.
 func IsKnownAgentName(base string) bool {
 	switch base {
-	case AgentName, LiteAgentName, "flyx-agent", "flyx-agent-lite", "flux_agent":
+	case AgentName, LiteAgentName, "flux_agent":
 		return true
 	default:
 		return false
@@ -43,7 +43,7 @@ func installation(executable string) (dir, binary, service string) {
 }
 
 func DataDir() string {
-	if dir := strings.TrimSpace(Env("FLUX_AGENT_DATA_DIR", "FLYX_AGENT_DATA_DIR")); dir != "" {
+	if dir := strings.TrimSpace(Env("FLUX_AGENT_DATA_DIR")); dir != "" {
 		return dir
 	}
 	executable, _ := os.Executable()

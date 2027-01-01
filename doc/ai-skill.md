@@ -18,12 +18,12 @@ postinstall 脚本会自动链接到 `~/.agents/skills/flux-api/`。
 # 从 FLUX 源码
 cd /path/to/flux
 mkdir -p ~/.agents/skills
-ln -sf $(pwd)/skills/flyx-api ~/.agents/skills/flux-api
+ln -sf $(pwd)/skills/flux-api ~/.agents/skills/flux-api
 
 # 或从 GitHub
 git clone https://github.com/JesseHug/flux.git
 cd flux
-ln -sf $(pwd)/skills/flyx-api ~/.agents/skills/flux-api
+ln -sf $(pwd)/skills/flux-api ~/.agents/skills/flux-api
 ```
 
 ## 配置
@@ -91,7 +91,7 @@ npm install -g @flux/skill-api
 
 # 或手动链接
 mkdir -p ~/.openclaw/skills
-ln -sf /path/to/flux/skills/flyx-api ~/.openclaw/skills/flux-api
+ln -sf /path/to/flux/skills/flux-api ~/.openclaw/skills/flux-api
 ```
 
 **使用:**
@@ -221,8 +221,8 @@ git push --tags
 
 ## 从旧命名迁移
 
-新包为 `@flux/skill-api`，安装目录为 `~/.agents/skills/flux-api`。旧目录 `skills/flyx-api` 与旧链接 `skills/flvx-api` 保持兼容；新包安装程序只清理能确认属于本项目的旧链接，保留用户创建的目录和其他 Skill。
+新包为 `@flux/skill-api`，安装目录为 `~/.agents/skills/flux-api`。旧链接 `skills/flvx-api` 保持兼容；新包安装程序只清理能确认属于本项目的旧链接，保留用户创建的目录和其他 Skill。
 
-配置建议改为 `FLUX_BASE_URL`、`FLUX_USERNAME`、`FLUX_PASSWORD`；Skill 仍接受对应的 `FLYX_*` / `FLVX_*` 变量作为回退。已有 `~/.flyx/.env` / `~/.flvx/.env` 可以继续使用，不会被安装程序移动或删除。
+配置建议改为 `FLUX_BASE_URL`、`FLUX_USERNAME`、`FLUX_PASSWORD`；Skill 仍接受对应的 `FLVX_*` 变量作为回退。已有 `~/.flvx/.env` 可以继续使用，不会被安装程序移动或删除。
 
 发布新包前，维护者需确认 npm 账号有 `@flux` scope 的发布权限，并在旧包页面提供迁移说明。

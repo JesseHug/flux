@@ -405,10 +405,7 @@ func tuneShapeScript(iface string, rate int) string {
 	return fmt.Sprintf("#!/bin/sh\nset -eu\ntc qdisc replace dev %s root handle 1: htb default 10\ntc class replace dev %s parent 1: classid 1:10 htb rate %s ceil %s burst %d cburst %d quantum 1514\ntc qdisc replace dev %s parent 1:10 handle 10: fq limit 40960 flow_limit 8192 maxrate %s\n", q, q, r, r, burst, burst, q, r)
 }
 
-const (
-	tuneShapeUnitName       = "flux-tuning-qdisc.service"
-	legacyTuneShapeUnitName = "flyx-tuning-qdisc.service"
-)
+const tuneShapeUnitName = "flux-tuning-qdisc.service"
 
 var tuneShapeUnitPath = func() string { return "/etc/systemd/system/" + tuneShapeUnitName }
 
@@ -434,11 +431,6 @@ func persistTuneShape(ctx context.Context, d *tuneDetection, rate int) error {
 	unit := "[Unit]\nDescription=FLUX egress tuning\nAfter=network-online.target\nWants=network-online.target\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=" + script + "\n[Install]\nWantedBy=multi-user.target\n"
 	if err = writeFileAtomic(tuneShapeUnitPath(), []byte(unit), 0o644); err != nil {
 		return err
-	}
-	legacyUnit := filepath.Join(filepath.Dir(tuneShapeUnitPath()), legacyTuneShapeUnitName)
-	if _, e := os.Stat(legacyUnit); e == nil {
-		_, _ = tuneCommand(ctx, "systemctl", "disable", "--now", legacyTuneShapeUnitName)
-		_ = os.Remove(legacyUnit)
 	}
 	if _, err = tuneCommand(ctx, "systemctl", "daemon-reload"); err != nil {
 		return err
@@ -468,17 +460,16 @@ func restoreAutomaticTuning(ctx context.Context) error {
 			return err
 		}
 		if !InContainer() {
-			for _, unitPath := range []string{tuneShapeUnitPath(), filepath.Join(filepath.Dir(tuneShapeUnitPath()), legacyTuneShapeUnitName)} {
-				if _, e := os.Stat(unitPath); e == nil {
-					if _, err = tuneCommand(ctx, "systemctl", "disable", "--now", filepath.Base(unitPath)); err != nil {
-						return err
-					}
-					if err = os.Remove(unitPath); err != nil {
-						return err
-					}
-					if _, err = tuneCommand(ctx, "systemctl", "daemon-reload"); err != nil {
-						return err
-					}
+			unitPath := tuneShapeUnitPath()
+			if _, e := os.Stat(unitPath); e == nil {
+				if _, err = tuneCommand(ctx, "systemctl", "disable", "--now", filepath.Base(unitPath)); err != nil {
+					return err
+				}
+				if err = os.Remove(unitPath); err != nil {
+					return err
+				}
+				if _, err = tuneCommand(ctx, "systemctl", "daemon-reload"); err != nil {
+					return err
 				}
 			}
 		}

@@ -21,7 +21,7 @@ func TestAgentConfigRequiresPanelAddress(t *testing.T) {
 }
 
 func TestAgentEnvBootstrapsDockerConfig(t *testing.T) {
-	for _, name := range []string{"FLYX_AGENT_ADDR", "FLYX_AGENT_SECRET", "FLUX_AGENT_ADDR", "FLUX_AGENT_SECRET"} {
+	for _, name := range []string{"FLUX_AGENT_ADDR", "FLUX_AGENT_SECRET"} {
 		t.Setenv(name, "")
 	}
 	t.Setenv("FLUX_AGENT_ADDR", "panel.example.com:6365")
@@ -44,8 +44,6 @@ func TestAgentIdentityEnvPreservesSavedConfiguration(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"addr":"saved","secret":"saved-secret","http":8080,"tls":443,"socks":1080}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("FLYX_AGENT_ADDR", "legacy")
-	t.Setenv("FLYX_AGENT_SECRET", "legacy-secret")
 	t.Setenv("FLUX_AGENT_ADDR", "canonical")
 	t.Setenv("FLUX_AGENT_SECRET", "canonical-secret")
 	if err := ApplyEnvConfig(path); err != nil {

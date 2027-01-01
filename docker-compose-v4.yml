@@ -2,7 +2,7 @@
 # New installations write explicit FLUX resource names into .env.
 services:
   backend:
-    image: ghcr.io/kure29/flux-panel-backend:${FLUX_VERSION:-${FLYX_VERSION:-latest}}
+    image: ghcr.io/jessehug/flux-panel-backend:${FLUX_VERSION:-latest}
     container_name: ${PANEL_BACKEND_CONTAINER:-flux-panel-backend}
     restart: unless-stopped
     logging:
@@ -15,14 +15,12 @@ services:
       DB_PATH: /app/data/gost.db
       DATABASE_URL: ${DATABASE_URL:-}
       JWT_SECRET: ${JWT_SECRET}
-      FLUX_WEBAUTHN_ORIGIN: ${FLUX_WEBAUTHN_ORIGIN-${FLYX_WEBAUTHN_ORIGIN-${FLVX_WEBAUTHN_ORIGIN:-}}}
-      FLYX_WEBAUTHN_ORIGIN: ${FLUX_WEBAUTHN_ORIGIN-${FLYX_WEBAUTHN_ORIGIN-${FLVX_WEBAUTHN_ORIGIN:-}}}
-      FLVX_WEBAUTHN_ORIGIN: ${FLUX_WEBAUTHN_ORIGIN-${FLYX_WEBAUTHN_ORIGIN-${FLVX_WEBAUTHN_ORIGIN:-}}}
+      FLUX_WEBAUTHN_ORIGIN: ${FLUX_WEBAUTHN_ORIGIN-${FLVX_WEBAUTHN_ORIGIN:-}}
+      FLVX_WEBAUTHN_ORIGIN: ${FLUX_WEBAUTHN_ORIGIN-${FLVX_WEBAUTHN_ORIGIN:-}}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       SERVER_ADDR: :6365
       TZ: Asia/Shanghai
-      FLUX_VERSION: ${FLUX_VERSION:-${FLYX_VERSION:-dev}}
-      FLYX_VERSION: ${FLUX_VERSION:-${FLYX_VERSION:-dev}}
+      FLUX_VERSION: ${FLUX_VERSION:-dev}
       PANEL_DEPLOY_DIR: /opt/flux-panel
       PANEL_BACKEND_CONTAINER: ${PANEL_BACKEND_CONTAINER:-flux-panel-backend}
     ports:
@@ -67,7 +65,7 @@ services:
       start_period: 20s
 
   frontend:
-    image: ghcr.io/kure29/flux-panel-frontend:${FLUX_VERSION:-${FLYX_VERSION:-latest}}
+    image: ghcr.io/jessehug/flux-panel-frontend:${FLUX_VERSION:-latest}
     container_name: ${PANEL_FRONTEND_CONTAINER:-vite-frontend}
     restart: unless-stopped
     logging:
@@ -86,10 +84,10 @@ services:
 
 volumes:
   sqlite_data:
-    name: ${FLUX_SQLITE_VOLUME:-${FLYX_SQLITE_VOLUME:-sqlite_data}}
+    name: ${FLUX_SQLITE_VOLUME:-sqlite_data}
     driver: local
   postgres_data:
-    name: ${FLUX_POSTGRES_VOLUME:-${FLYX_POSTGRES_VOLUME:-postgres_data}}
+    name: ${FLUX_POSTGRES_VOLUME:-postgres_data}
     driver: local
 
 
@@ -98,7 +96,7 @@ networks:
   # com.docker.compose.network label and refuses to reuse an existing
   # network whose label differs, which breaks every upgrade.
   gost-network:
-    name: ${FLUX_NETWORK:-${FLYX_NETWORK:-gost-network}}
+    name: ${FLUX_NETWORK:-gost-network}
     driver: bridge
     ipam:
       config:

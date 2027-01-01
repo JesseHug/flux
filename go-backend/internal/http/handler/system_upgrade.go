@@ -152,7 +152,7 @@ func newSystemUpgradeExecutor() *systemUpgradeExecutor {
 }
 
 func currentPanelVersion() string {
-	version := strings.TrimSpace(config.IdentityEnv("FLUX_VERSION", "FLYX_VERSION"))
+	version := strings.TrimSpace(config.IdentityEnv("FLUX_VERSION"))
 	if version == "" {
 		return "dev"
 	}
@@ -334,7 +334,7 @@ func (e *systemUpgradeExecutor) updateEnvVersion(envPath, version string) error 
 		return err
 	}
 	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
-	for _, key := range []string{"FLUX_VERSION", "FLYX_VERSION"} {
+	for _, key := range []string{"FLUX_VERSION"} {
 		found := false
 		for i, line := range lines {
 			if strings.HasPrefix(line, key+"=") {

@@ -233,10 +233,8 @@ jobs:
             --build-arg VERSION=${VERSION} \
             --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
             --push \
-            -t ${{ env.REGISTRY }}/${OWNER}/flyx-agent:latest \
-            -t ${{ env.REGISTRY }}/${OWNER}/flux-agent:latest \
-            -t ${{ env.REGISTRY }}/${OWNER}/flyx-agent:${VERSION} \
-            -t ${{ env.REGISTRY }}/${OWNER}/flux-agent:${VERSION} \
+            -t ${{ env.REGISTRY }}/${{ needs.check-version.outputs.image_owner }}/flux-agent:latest \
+            -t ${{ env.REGISTRY }}/${{ needs.check-version.outputs.image_owner }}/flux-agent:${{ needs.check-version.outputs.version }} \
             ./go-gost/docker
 
   build-vite:
@@ -276,10 +274,8 @@ jobs:
           docker buildx build \
             --platform linux/amd64,linux/arm64 \
             --push \
-            -t ${{ env.REGISTRY }}/${OWNER}/flyx-panel-frontend:latest \
             -t ${{ env.REGISTRY }}/${OWNER}/flux-panel-frontend:latest \
             -t ${{ env.REGISTRY }}/${OWNER}/vite-frontend:latest \
-            -t ${{ env.REGISTRY }}/${OWNER}/flyx-panel-frontend:${VERSION} \
             -t ${{ env.REGISTRY }}/${OWNER}/flux-panel-frontend:${VERSION} \
             -t ${{ env.REGISTRY }}/${OWNER}/vite-frontend:${VERSION} \
             ./vite-frontend
@@ -332,9 +328,7 @@ jobs:
             --platform linux/amd64,linux/arm64 \
             --build-arg GITHUB_REPO=${{ github.repository }} \
             --push \
-            -t ${{ env.REGISTRY }}/${OWNER}/flyx-panel-backend:latest \
             -t ${{ env.REGISTRY }}/${OWNER}/flux-panel-backend:latest \
-            -t ${{ env.REGISTRY }}/${OWNER}/flyx-panel-backend:${VERSION} \
             -t ${{ env.REGISTRY }}/${OWNER}/flux-panel-backend:${VERSION} \
             ./go-backend
 

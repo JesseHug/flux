@@ -22,12 +22,12 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/JesseHug/flux.git",
-    "directory": "skills/flyx-api"
+    "directory": "skills/flux-api"
   },
   "bugs": {
     "url": "https://github.com/JesseHug/flux/issues"
   },
-  "homepage": "https://github.com/JesseHug/flux/tree/main/skills/flyx-api#readme",
+  "homepage": "https://github.com/JesseHug/flux/tree/main/skills/flux-api#readme",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org"

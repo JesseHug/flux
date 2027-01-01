@@ -46,7 +46,6 @@ const (
 	gistConfigLastHash   = "gist_last_hash"
 
 	gistFileName       = "flux-backup.json"
-	legacyGistFileName = "flyx-backup.json"
 	gistMaxBackupBytes = 20 << 20
 	notifyEventBackup  = "backup_failed"
 )
@@ -63,9 +62,9 @@ var (
 	gistMu            sync.Mutex
 )
 
-// gistAPIBase is GitHub's API; FLUX_GIST_API_BASE (or legacy FLYX_GIST_API_BASE / FLVX_GIST_API_BASE) points tests elsewhere.
+// gistAPIBase is GitHub's API; FLUX_GIST_API_BASE (or legacy FLVX_GIST_API_BASE) points tests elsewhere.
 func gistAPIBase() string {
-	if v := strings.TrimRight(strings.TrimSpace(config.IdentityEnv("FLUX_GIST_API_BASE", "FLYX_GIST_API_BASE", "FLVX_GIST_API_BASE")), "/"); v != "" {
+	if v := strings.TrimRight(strings.TrimSpace(config.IdentityEnv("FLUX_GIST_API_BASE", "FLVX_GIST_API_BASE")), "/"); v != "" {
 		return v
 	}
 	return "https://api.github.com"
@@ -87,9 +86,8 @@ func gistInt64(cfg map[string]string, key string) int64 {
 // --- encryption ---
 
 type gistEnvelope struct {
-	Format       string `json:"flux,omitempty"`
-	LegacyFormat string `json:"flyx,omitempty"`
-	V            int    `json:"v"`
+	Format string `json:"flux,omitempty"`
+	V      int    `json:"v"`
 	KDF          string `json:"kdf"`
 	N            int    `json:"n"`
 	R            int    `json:"r"`
@@ -136,7 +134,7 @@ func gistEncrypt(plain []byte, password string) ([]byte, error) {
 // an encrypted envelope (which needs the password).
 func gistOpen(content []byte, password string) ([]byte, bool, error) {
 	var env gistEnvelope
-	if json.Unmarshal(content, &env) != nil || (env.Format != gistEnvelopeFormat && env.LegacyFormat != gistEnvelopeFormat) {
+	if json.Unmarshal(content, &env) != nil || env.Format != gistEnvelopeFormat {
 		return content, false, nil
 	}
 	if password == "" {
@@ -573,9 +571,6 @@ func (h *Handler) gistBackupRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	file, ok := doc.Files[gistFileName]
-	if !ok {
-		file, ok = doc.Files[legacyGistFileName]
-	}
 	if !ok {
 		response.WriteJSON(w, response.ErrDefault("这个版本里没有 FLUX 备份文件"))
 		return

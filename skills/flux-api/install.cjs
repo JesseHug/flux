@@ -16,7 +16,7 @@ function isSkillPackage(source) {
   if (!source) return false;
   try {
     const { name } = JSON.parse(fs.readFileSync(path.join(source, "package.json")));
-    return name === "@flux/skill-api" || name === "@flyx/skill-api" || name === "@flvx/skill-api";
+    return name === "@flux/skill-api" || name === "@flvx/skill-api";
   } catch {
     return false;
   }
@@ -38,7 +38,7 @@ function install(action, directory, source = __dirname) {
     if (current !== undefined) fs.unlinkSync(target);
     fs.symlinkSync(source, target, "dir");
   }
-  for (const legacyName of ["flyx-api", "flvx-api"]) {
+  for (const legacyName of ["flvx-api"]) {
     const legacy = path.join(directory, legacyName);
     const previous = linkTarget(legacy);
     if (previous === source || isSkillPackage(previous)) fs.unlinkSync(legacy);

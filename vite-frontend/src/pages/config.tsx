@@ -1573,7 +1573,7 @@ export default function ConfigPage() {
         data &&
         typeof data === "object" &&
         typeof data.data === "string" &&
-        (data.flux === "encrypted-backup" || data.flyx === "encrypted-backup")
+        data.flux === "encrypted-backup"
       ) {
         setPendingEncryptedImport({
           fileName: file.name,

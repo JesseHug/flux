@@ -28,7 +28,7 @@ if [ -z "${BASH_VERSION:-}" ]; then
 fi
 
 # GitHub repo used for release downloads
-REPO="kure29/flyx"
+REPO="JesseHug/flux"
 
 # 固定版本号（Release 构建时自动填充，留空则获取最新版）
 PINNED_VERSION=""
@@ -55,10 +55,8 @@ AGENT_NAME="flux-agent"
 AGENT_SYSTEMD_SERVICE_FILE="/etc/systemd/system/flux-agent.service"
 AGENT_OPENRC_SERVICE_FILE="/etc/init.d/flux-agent"
 
-# flux-panel, FLVX and pre-3.4.0 releases all install to /etc/flux_agent;
-# 3.4.0-3.6.0 releases install to /etc/flyx-agent. Existing installations keep
-# their path in place, and /etc/flux_agent is only reused when config.json
-# matches this panel's address.
+# flux-panel, FLVX and pre-3.4.0 releases all install to /etc/flux_agent.
+# Existing /etc/flux_agent is only reused when config.json matches this panel's address.
 legacy_agent_matches_panel() {
   local config="$1/config.json" addr
   [[ -n "$SERVER_ADDR" && -f "$config" ]] || return 1
@@ -83,14 +81,11 @@ confirm_legacy_agent() {
 
 resolve_agent_installation() {
   local etc_root="${AGENT_ETC_ROOT:-/etc}"
-  local current="$etc_root/flux-agent" mid="$etc_root/flyx-agent" legacy="$etc_root/flux_agent"
+  local current="$etc_root/flux-agent" legacy="$etc_root/flux_agent"
   AGENT_NAME="flux-agent"
   INSTALL_DIR="$current"
   if [[ ! -e "$current/config.json" && ! -e "$current/flux-agent" ]]; then
-    if [[ -e "$mid/config.json" || -e "$mid/flyx-agent" || -e "$mid/flyx-agent-lite" ]]; then
-      AGENT_NAME="flyx-agent"
-      INSTALL_DIR="$mid"
-    elif legacy_agent_matches_panel "$legacy"; then
+    if legacy_agent_matches_panel "$legacy"; then
       AGENT_NAME="flux_agent"
       INSTALL_DIR="$legacy"
     fi
@@ -219,10 +214,6 @@ resolve_version() {
   fi
   if [[ -n "${FLUX_VERSION:-}" ]]; then
     echo "$FLUX_VERSION"
-    return 0
-  fi
-  if [[ -n "${FLYX_VERSION:-}" ]]; then
-    echo "$FLYX_VERSION"
     return 0
   fi
   if [[ -n "${PINNED_VERSION:-}" ]]; then

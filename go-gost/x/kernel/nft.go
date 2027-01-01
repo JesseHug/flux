@@ -21,10 +21,9 @@ import (
 
 const nftTable = "flux_kernel"
 const legacyNftTable = "flvx_kernel"
-const legacyFlyxNftTable = "flyx_kernel"
 
 func isLegacyNftTable(name string) bool {
-	return name == legacyFlyxNftTable || name == legacyNftTable
+	return name == legacyNftTable
 }
 
 func isManagedNftTable(name string) bool {

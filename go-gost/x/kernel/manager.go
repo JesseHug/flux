@@ -75,11 +75,11 @@ var (
 	defaultManagerOnce sync.Once
 )
 
-// Default uses FLUX_KERNEL_DIR (legacy FLYX_KERNEL_DIR / FLVX_KERNEL_DIR are accepted), or
+// Default uses FLUX_KERNEL_DIR (legacy FLVX_KERNEL_DIR is accepted), or
 // the kernels directory alongside the running agent.
 func Default() *Manager {
 	defaultManagerOnce.Do(func() {
-		dir := strings.TrimSpace(identity.Env("FLUX_KERNEL_DIR", "FLYX_KERNEL_DIR", "FLVX_KERNEL_DIR"))
+		dir := strings.TrimSpace(identity.Env("FLUX_KERNEL_DIR", "FLVX_KERNEL_DIR"))
 		if dir == "" {
 			dir = filepath.Join(identity.DataDir(), "kernels")
 		}

@@ -10,8 +10,8 @@ import (
 )
 
 func TestQuotaBlocksEstablishedTrafficIntegration(t *testing.T) {
-	if os.Getenv("FLYX_NFT_NETWORK_TEST") != "1" {
-		t.Skip("opt-in Linux namespace test: FLYX_NFT_NETWORK_TEST=1")
+	if os.Getenv("FLUX_NFT_NETWORK_TEST") != "1" {
+		t.Skip("opt-in Linux namespace test: FLUX_NFT_NETWORK_TEST=1")
 	}
 	dir := t.TempDir()
 	plan := NodePlan{Rules: []Rule{

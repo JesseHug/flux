@@ -473,38 +473,29 @@ name=flux-agent
 data=/etc/flux-agent
 destination=/etc/flux-agent
 current=$(docker inspect -f '{{.Name}}' flux-agent 2>/dev/null || true)
-mid=$(docker inspect -f '{{.Name}}' flyx-agent 2>/dev/null || true)
 legacy=$(docker inspect -f '{{.Config.Image}}' flux_agent 2>/dev/null || true)
 case "$legacy" in ghcr.io/%s/*) ;; *) legacy= ;; esac
 found=0
 [ -z "$current" ] || found=$((found + 1))
-[ -z "$mid" ] || found=$((found + 1))
 [ -z "$legacy" ] || found=$((found + 1))
 if [ "$found" -gt 1 ]; then
   echo '同时发现新旧节点容器，请先确认要重装的实例' >&2
   exit 1
 fi
-if [ -n "$mid" ]; then name=flyx-agent; destination=/etc/flyx-agent; fi
 if [ -n "$legacy" ]; then name=flux_agent; destination=/etc/flux_agent; fi
 if [ "$found" -eq 1 ]; then
-  data=$(docker inspect -f '{{range .Mounts}}{{if or (eq .Destination "/etc/flux-agent") (eq .Destination "/etc/flyx-agent") (eq .Destination "/etc/flux_agent")}}{{if eq .Type "volume"}}{{.Name}}{{else}}{{.Source}}{{end}}{{println}}{{end}}{{end}}' "$name")
+  data=$(docker inspect -f '{{range .Mounts}}{{if or (eq .Destination "/etc/flux-agent") (eq .Destination "/etc/flux_agent")}}{{if eq .Type "volume"}}{{.Name}}{{else}}{{.Source}}{{end}}{{println}}{{end}}{{end}}' "$name")
   case "$data" in ''|*'
 '*) echo '无法唯一识别节点数据挂载，重装已停止' >&2; exit 1;; esac
 fi
 image=%s
-if ! docker pull "$image"; then
-  image=%s
-  docker pull "$image"
-  if [ "$found" -eq 0 ]; then
-    destination=/etc/flyx-agent
-  fi
-fi
+docker pull "$image"
 if [ "$found" -eq 1 ]; then docker rm -f "$name"; fi
 docker run -d --name "$name" --restart unless-stopped --network host --cap-add NET_ADMIN%s \
-  -v "$data:$destination" -e FLUX_AGENT_DATA_DIR="$destination" -e FLYX_AGENT_DATA_DIR="$destination" \
-  -e FLUX_AGENT_ADDR=%s -e FLYX_AGENT_ADDR=%s \
-  -e FLUX_AGENT_SECRET=%s -e FLYX_AGENT_SECRET=%s "$image"`,
-		owner, quote("ghcr.io/"+owner+"/flux-agent:"+version), quote("ghcr.io/"+owner+"/flyx-agent:"+version), privilegedFlag, quote(panelAddr), quote(panelAddr), quote(secret), quote(secret))
+  -v "$data:$destination" -e FLUX_AGENT_DATA_DIR="$destination" \
+  -e FLUX_AGENT_ADDR=%s \
+  -e FLUX_AGENT_SECRET=%s "$image"`,
+		owner, quote("ghcr.io/"+owner+"/flux-agent:"+version), privilegedFlag, quote(panelAddr), quote(secret))
 	return "sh -c " + quote(script)
 }
 
@@ -518,11 +509,7 @@ func dockerComposeInstallCommand(version, panelAddr, secret string, privileged b
 	}
 	// Compose interpolates "$" in values; doubling it keeps the secret intact.
 	value := func(v string) string { return strconv.Quote(strings.ReplaceAll(v, "$", "$$")) }
-	return fmt.Sprintf(`if docker container inspect flyx-agent >/dev/null 2>&1; then
-  echo '检测到旧版 flyx-agent 容器；请先使用 Docker 安装命令升级，或停止并移除旧容器后再执行。' >&2
-  exit 1
-fi
-case "$(docker inspect -f '{{.Config.Image}}' flux_agent 2>/dev/null || true)" in ghcr.io/%s/*)
+	return fmt.Sprintf(`case "$(docker inspect -f '{{.Config.Image}}' flux_agent 2>/dev/null || true)" in ghcr.io/%s/*)
   echo '检测到旧版 flux_agent 容器；请先使用 Docker 安装命令升级，或停止并移除旧容器后再执行。' >&2
   exit 1;;
 esac
@@ -541,18 +528,15 @@ services:
       - /etc/flux-agent:/etc/flux-agent
     environment:
       FLUX_AGENT_DATA_DIR: "/etc/flux-agent"
-      FLYX_AGENT_DATA_DIR: "/etc/flux-agent"
       FLUX_AGENT_ADDR: %s
-      FLYX_AGENT_ADDR: %s
       FLUX_AGENT_SECRET: %s
-      FLYX_AGENT_SECRET: %s
 EOF
 chmod 600 /opt/docker/flux-agent/docker-compose.yaml
 if docker container inspect flux-agent >/dev/null 2>&1; then
   docker rm -f flux-agent >/dev/null
 fi
 docker compose -f /opt/docker/flux-agent/docker-compose.yaml up -d`,
-		owner, owner, version, privilegedLine, value(panelAddr), value(panelAddr), value(secret), value(secret))
+		owner, owner, version, privilegedLine, value(panelAddr), value(secret))
 }
 
 func (h *Handler) nodeUpdateOrder(w http.ResponseWriter, r *http.Request) {

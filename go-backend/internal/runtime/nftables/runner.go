@@ -60,7 +60,7 @@ func (r *SSHRunner) ApplyScript(ctx context.Context, cfg SSHConfig, script strin
 }
 
 func buildApplyCommand(nft, script string, legacy bool) string {
-	return "set -eu\n" + selectTableCommand(nft, "flux", "flyx", "flvx", legacy) +
+	return "set -eu\n" + selectTableCommand(nft, "flux", "flvx", legacy) +
 		"tmp=$(mktemp /tmp/flux-nft-XXXXXX.nft)\n" +
 		"batch=$(mktemp /tmp/flux-nft-batch-XXXXXX.nft) || { rm -f \"$tmp\"; exit 1; }\n" +
 		"cleanup() {\n" +
@@ -83,28 +83,23 @@ func buildApplyCommand(nft, script string, legacy bool) string {
 
 func (r *SSHRunner) ListTableJSON(ctx context.Context, cfg SSHConfig) ([]byte, error) {
 	nft := nftBinary(cfg)
-	return r.runOutput(ctx, cfg, "set -eu\n"+selectTableCommand(nft, "flux", "flyx", "flvx", cfg.LegacyTables)+nft+" -j list table inet \"$table\"")
+	return r.runOutput(ctx, cfg, "set -eu\n"+selectTableCommand(nft, "flux", "flvx", cfg.LegacyTables)+nft+" -j list table inet \"$table\"")
 }
 
 // Existing tables retain their identity and counters until explicitly cleared.
-// flyx tables from prior 3.4-3.6 releases are always adopted in place.
 // Refuse ambiguous ownership instead of applying or counting two rule sets.
 // Without allowLegacy the flvx table belongs to another panel (FLVX) and is
 // never touched.
-func selectTableCommand(nft, current, adopted, legacy string, allowLegacy bool) string {
+func selectTableCommand(nft, current, legacy string, allowLegacy bool) string {
 	cmd := nft + " list tables >/dev/null\n" +
-		"table=" + current + "\n" +
-		"has_current=0; " + nft + " list table inet " + current + " >/dev/null 2>&1 && has_current=1 || true\n" +
-		"has_adopted=0; " + nft + " list table inet " + adopted + " >/dev/null 2>&1 && has_adopted=1 || true\n"
+		"table=" + current + "\n"
 	if allowLegacy {
-		cmd += "has_legacy=0; " + nft + " list table inet " + legacy + " >/dev/null 2>&1 && has_legacy=1 || true\n" +
-			"if [ $((has_current + has_adopted + has_legacy)) -gt 1 ]; then echo 'Both FLUX and legacy tables exist; select one installation before continuing' >&2; exit 1; fi\n" +
-			"if [ \"$has_adopted\" -eq 1 ]; then table=" + adopted + "; fi\n" +
+		cmd += "has_current=0; " + nft + " list table inet " + current + " >/dev/null 2>&1 && has_current=1 || true\n" +
+			"has_legacy=0; " + nft + " list table inet " + legacy + " >/dev/null 2>&1 && has_legacy=1 || true\n" +
+			"if [ $((has_current + has_legacy)) -gt 1 ]; then echo 'Both FLUX and legacy tables exist; select one installation before continuing' >&2; exit 1; fi\n" +
 			"if [ \"$has_legacy\" -eq 1 ]; then table=" + legacy + "; fi\n"
 		return cmd
 	}
-	cmd += "if [ $((has_current + has_adopted)) -gt 1 ]; then echo 'Both FLUX and legacy tables exist; select one installation before continuing' >&2; exit 1; fi\n" +
-		"if [ \"$has_adopted\" -eq 1 ]; then table=" + adopted + "; fi\n"
 	return cmd
 }
 

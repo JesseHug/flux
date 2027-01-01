@@ -23,11 +23,6 @@ out=$(run_agent -v "$fixture/current:/etc/flux-agent")
 [[ "$out" == $'image-binary\n/etc/flux-agent' ]]
 [[ -x "$fixture/current/flux-agent" ]]
 
-mkdir -p "$fixture/mid"
-out=$(run_agent -v "$fixture/mid:/etc/flyx-agent")
-[[ "$out" == $'image-binary\n/etc/flyx-agent' ]]
-[[ -x "$fixture/mid/flyx-agent" ]]
-
 # Old Compose files only mount the legacy directory, including on first use.
 printf '{"secret":"keep"}\n' > "$fixture/legacy/config.json"
 printf '{"epoch":"keep"}\n' > "$fixture/legacy/kernels/nft.json"
@@ -54,10 +49,6 @@ out=$(run_agent -v "$fixture/legacy:/etc/flux_agent")
 printf '{}\n' > "$fixture/current/config.json"
 if run_agent -v "$fixture/current:/etc/flux-agent" -v "$fixture/legacy:/etc/flux_agent"; then
   echo 'ambiguous data directories were accepted' >&2
-  exit 1
-fi
-if run_agent -v "$fixture/current:/etc/flux-agent" -v "$fixture/mid:/etc/flyx-agent"; then
-  echo 'ambiguous current and flyx data directories were accepted' >&2
   exit 1
 fi
 echo 'Agent container identity, persistent state, restart and image rollback tests passed'

@@ -80,51 +80,51 @@ func TestNodeInstallPanelAddress(t *testing.T) {
 // quoting, old mounts, image fallback and the order of destructive operations.
 func TestDockerInstallCommand(t *testing.T) {
 	old := githubRepo
-	githubRepo = "Kure29/flyx"
+	githubRepo = "JesseHug/flux"
 	defer func() { githubRepo = old }()
 	for _, tc := range []struct {
-		name, existing, mount, pullFailure, wantName, wantMount, wantImage string
-		fail                                                               bool
+		name, existing, mount, wantName, wantMount string
+		fail                                       bool
 	}{
-		{name: "fresh", wantName: "flux-agent", wantMount: "/etc/flux-agent:/etc/flux-agent", wantImage: "flux-agent"},
-		{name: "mid-flyx", existing: "flyx-agent", mount: "/etc/flyx-agent", wantName: "flyx-agent", wantMount: "/etc/flyx-agent:/etc/flyx-agent", wantImage: "flux-agent"},
-		{name: "legacy", existing: "flux_agent", mount: "/srv/old agent", wantName: "flux_agent", wantMount: "/srv/old agent:/etc/flux_agent", wantImage: "flux-agent"},
+		{name: "fresh", wantName: "flux-agent", wantMount: "/etc/flux-agent:/etc/flux-agent"},
+		{name: "legacy", existing: "flux_agent", mount: "/srv/old agent", wantName: "flux_agent", wantMount: "/srv/old agent:/etc/flux_agent"},
 		// Foreign FLVX agents share the flux_agent container name; they are left alone.
-		{name: "foreign-legacy", existing: "flux_agent=ghcr.io/sagit-chu/flux-agent:2.0", mount: "/etc/flux_agent", wantName: "flux-agent", wantMount: "/etc/flux-agent:/etc/flux-agent", wantImage: "flux-agent"},
-		{name: "foreign-legacy-and-current", existing: "flux-agent,flux_agent=ghcr.io/sagit-chu/flux-agent:2.0", mount: "agent-volume", wantName: "flux-agent", wantMount: "agent-volume:/etc/flux-agent", wantImage: "flux-agent"},
-		{name: "repeat", existing: "flux-agent", mount: "agent-volume", wantName: "flux-agent", wantMount: "agent-volume:/etc/flux-agent", wantImage: "flux-agent"},
-		{name: "historical-image", pullFailure: "canonical", wantName: "flux-agent", wantMount: "/etc/flux-agent:/etc/flyx-agent", wantImage: "flyx-agent"},
-		{name: "ambiguous-mid", existing: "flux-agent,flyx-agent", fail: true},
+		{name: "foreign-legacy", existing: "flux_agent=ghcr.io/sagit-chu/flux-agent:2.0", mount: "/etc/flux_agent", wantName: "flux-agent", wantMount: "/etc/flux-agent:/etc/flux-agent"},
+		{name: "foreign-legacy-and-current", existing: "flux-agent,flux_agent=ghcr.io/sagit-chu/flux-agent:2.0", mount: "agent-volume", wantName: "flux-agent", wantMount: "agent-volume:/etc/flux-agent"},
+		{name: "repeat", existing: "flux-agent", mount: "agent-volume", wantName: "flux-agent", wantMount: "agent-volume:/etc/flux-agent"},
 		{name: "ambiguous-legacy", existing: "flux-agent,flux_agent", fail: true},
 		{name: "missing-mount", existing: "flux_agent", fail: true},
 		{name: "multiple-mounts", existing: "flux_agent", mount: "one\ntwo", fail: true},
-		{name: "pull-failure", existing: "flux_agent", mount: "keep-me", pullFailure: "all", fail: true},
+		{name: "pull-failure", existing: "flux_agent", mount: "keep-me", fail: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			log := filepath.Join(dir, "calls.jsonl")
+			pullFail := "0"
+			if tc.name == "pull-failure" {
+				pullFail = "1"
+			}
 			fake := `#!/usr/bin/env python3
 import json,os,sys
 args=sys.argv[1:]
-with open(os.environ["FLYX_TEST_LOG"],"a") as f:f.write(json.dumps(args)+"\n")
-existing=dict((x.split("=")+["ghcr.io/kure29/flux-agent:3.3.0"])[:2] for x in os.environ["FLYX_TEST_EXISTING"].split(",") if x)
+with open(os.environ["FLUX_TEST_LOG"],"a") as f:f.write(json.dumps(args)+"\n")
+existing=dict((x.split("=")+["ghcr.io/jessehug/flux-agent:3.3.0"])[:2] for x in os.environ["FLUX_TEST_EXISTING"].split(",") if x)
 if args[0]=="inspect":
  if args[2]=="{{.Name}}" or args[2]=="{{.Config.Image}}":
   if args[-1] not in existing:sys.exit(1)
   print("/"+args[-1] if args[2]=="{{.Name}}" else existing[args[-1]])
- else:print(os.environ["FLYX_TEST_MOUNT"])
-elif args[0]=="pull":
- failure=os.environ["FLYX_TEST_PULL_FAILURE"]
- if failure=="all" or (failure=="canonical" and "/flux-agent:" in args[1]):sys.exit(1)
+ else:print(os.environ["FLUX_TEST_MOUNT"])
+elif args[0]=="pull" and os.environ["FLUX_TEST_PULL_FAIL"]=="1":
+ sys.exit(1)
 `
 			if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(fake), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-			t.Setenv("FLYX_TEST_LOG", log)
-			t.Setenv("FLYX_TEST_EXISTING", tc.existing)
-			t.Setenv("FLYX_TEST_MOUNT", tc.mount)
-			t.Setenv("FLYX_TEST_PULL_FAILURE", tc.pullFailure)
+			t.Setenv("FLUX_TEST_LOG", log)
+			t.Setenv("FLUX_TEST_EXISTING", tc.existing)
+			t.Setenv("FLUX_TEST_MOUNT", tc.mount)
+			t.Setenv("FLUX_TEST_PULL_FAIL", pullFail)
 			secret := "secret with '$() and spaces"
 			out, err := exec.Command("sh", "-c", dockerInstallCommand("3.4.0", "panel.example.com:6365", secret, false)).CombinedOutput()
 			if (err != nil) != tc.fail {
@@ -162,7 +162,7 @@ elif args[0]=="pull":
 			if tc.fail {
 				return
 			}
-			for _, want := range []string{tc.wantName, tc.wantMount, "FLYX_AGENT_SECRET=" + secret, "FLUX_AGENT_SECRET=" + secret, "ghcr.io/kure29/" + tc.wantImage + ":3.4.0"} {
+			for _, want := range []string{tc.wantName, tc.wantMount, "FLUX_AGENT_SECRET=" + secret, "ghcr.io/jessehug/flux-agent:3.4.0"} {
 				if !slices.Contains(run, want) {
 					t.Fatalf("missing argument %q in %q", want, run)
 				}
@@ -186,7 +186,7 @@ func TestDockerInstallCommandPrivileged(t *testing.T) {
 
 func TestDockerComposeInstallCommand(t *testing.T) {
 	old := githubRepo
-	githubRepo = "Kure29/flyx"
+	githubRepo = "JesseHug/flux"
 	defer func() { githubRepo = old }()
 
 	cmd := dockerComposeInstallCommand("3.4.0", "panel.example.com:6365", "s3cret", false)
@@ -194,20 +194,17 @@ func TestDockerComposeInstallCommand(t *testing.T) {
 		"mkdir -p /opt/docker/flux-agent",
 		"(umask 077 && cat > /opt/docker/flux-agent/docker-compose.yaml) <<'EOF'",
 		"/opt/docker/flux-agent/docker-compose.yaml",
-		"image: ghcr.io/kure29/flux-agent:3.4.0",
+		"image: ghcr.io/jessehug/flux-agent:3.4.0",
 		"container_name: flux-agent",
 		"restart: unless-stopped",
 		"network_mode: host",
 		"      - NET_ADMIN",
 		"      - /etc/flux-agent:/etc/flux-agent",
 		`FLUX_AGENT_DATA_DIR: "/etc/flux-agent"`,
-		`FLYX_AGENT_ADDR: "panel.example.com:6365"`,
 		`FLUX_AGENT_ADDR: "panel.example.com:6365"`,
-		`FLYX_AGENT_SECRET: "s3cret"`,
 		`FLUX_AGENT_SECRET: "s3cret"`,
 		"chmod 600 /opt/docker/flux-agent/docker-compose.yaml",
-		"if docker container inspect flyx-agent >/dev/null 2>&1; then",
-		`case "$(docker inspect -f '{{.Config.Image}}' flux_agent 2>/dev/null || true)" in ghcr.io/kure29/*)`,
+		`case "$(docker inspect -f '{{.Config.Image}}' flux_agent 2>/dev/null || true)" in ghcr.io/jessehug/*)`,
 		"检测到旧版 flux_agent 容器",
 		"if docker container inspect flux-agent >/dev/null 2>&1; then",
 		"docker rm -f flux-agent >/dev/null",
@@ -222,11 +219,8 @@ func TestDockerComposeInstallCommand(t *testing.T) {
 	}
 	for _, unwanted := range []string{
 		"/opt/docker/docker-compose.yaml",
-		"container_name: flyx-agent",
 		"container_name: flux_agent",
 		"/etc/flux_agent:/etc/flux_agent",
-		"/etc/flyx-agent:/etc/flyx-agent",
-		"image: ghcr.io/kure29/flyx-agent:3.4.0",
 	} {
 		if strings.Contains(cmd, unwanted) {
 			t.Errorf("unexpected %q in %s", unwanted, cmd)
@@ -284,8 +278,8 @@ func TestDockerComposeInstallFileParses(t *testing.T) {
 		t.Error("privileged switch lost")
 	}
 	for key, want := range map[string]string{
-		"FLYX_AGENT_SECRET": secret, "FLUX_AGENT_SECRET": secret,
-		"FLYX_AGENT_ADDR": addr, "FLUX_AGENT_ADDR": addr,
+		"FLUX_AGENT_SECRET": secret,
+		"FLUX_AGENT_ADDR":   addr,
 	} {
 		// `config` escapes "$" again so its output reads back the same; an
 		// unescaped "$" would have been interpolated away instead.

@@ -9,7 +9,7 @@ import (
 )
 
 func TestRuleIdentityPreservesLegacyTablesAndRejectsAmbiguity(t *testing.T) {
-	for _, table := range []string{"", "flux", "flyx", "flvx", "both"} {
+	for _, table := range []string{"", "flux", "flvx", "both"} {
 		t.Run(table, func(t *testing.T) {
 			dir := t.TempDir()
 			batch := filepath.Join(dir, "batch")
@@ -57,7 +57,7 @@ if [ "$1" = '-f' ]; then cp "$2" "$FLUX_TEST_BATCH"; fi
 }
 
 func TestCounterIdentityAliases(t *testing.T) {
-	for _, prefix := range []string{"flux", "flyx", "flvx"} {
+	for _, prefix := range []string{"flux", "flvx"} {
 		sample, ok := ParseCounterComment(prefix + " forward:42 to-target tcp epoch")
 		if !ok || sample.ForwardID != 42 || sample.Epoch != "epoch" {
 			t.Fatalf("%s: %+v", prefix, sample)
@@ -88,8 +88,7 @@ exit 0
 }
 
 // A node added after the FLVX rename never touches flvx tables: on a server
-// that also runs FLVX they belong to that panel. flyx tables from 3.4-3.6
-// releases belong to our panel and are adopted seamlessly.
+// that also runs FLVX they belong to that panel.
 func TestNewNodesIgnoreLegacyTables(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "log")
@@ -119,38 +118,5 @@ exit 0
 	}
 	if !strings.Contains(string(data), "add element inet flux_quota blocked_ports") {
 		t.Fatalf("quota not applied to the FLUX table: %s", data)
-	}
-}
-
-func TestNodesAdoptFlyxTablesEvenWithoutLegacyFlag(t *testing.T) {
-	dir := t.TempDir()
-	batch := filepath.Join(dir, "batch")
-	log := filepath.Join(dir, "log")
-	nft := filepath.Join(dir, "nft")
-	fake := `#!/bin/sh
-echo "$*" >> "$FLUX_TEST_LOG"
-if [ "$1 $2" = 'list table' ]; then [ "$4" = flyx ] || [ "$4" = flyx_quota ]; exit $?; fi
-if [ "$1" = '-f' ]; then cp "$2" "$FLUX_TEST_BATCH"; fi
-exit 0
-`
-	if err := os.WriteFile(nft, []byte(fake), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("FLUX_TEST_LOG", log)
-	t.Setenv("FLUX_TEST_BATCH", batch)
-	script := RenderTable(NodePlan{Rules: []Rule{{ForwardID: 1, InPort: 1234, TargetHost: "127.0.0.1", TargetPort: 5678}}})
-	if out, err := exec.Command("sh", "-c", buildApplyCommand(nft, script, false)).CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
-	applied, _ := os.ReadFile(batch)
-	if !strings.Contains(string(applied), "table inet flyx {") || !strings.Contains(string(applied), "flyx forward:1") {
-		t.Fatalf("did not adopt flyx NAT table: %s", applied)
-	}
-	if out, err := exec.Command("sh", "-c", buildSetBlockedCommand(nft, 443, true, false)).CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
-	calls, _ := os.ReadFile(log)
-	if !strings.Contains(string(calls), "add element inet flyx_quota blocked_ports") {
-		t.Fatalf("did not adopt flyx_quota table: %s", calls)
 	}
 }

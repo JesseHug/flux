@@ -20,7 +20,7 @@ func TestBuildApplyCommandStopsAfterValidationFailure(t *testing.T) {
 	fake := `#!/bin/sh
 echo "$*" >> "` + logPath + `"
 if [ "$1" = "list" ]; then
-  [ "${4:-}" != flvx ] && [ "${4:-}" != flyx ] || exit 1
+  [ "${4:-}" != flvx ] || exit 1
   exit 0
 fi
 if [ "$1" = "-c" ]; then
@@ -87,7 +87,7 @@ func TestBuildApplyCommandUsesAtomicReplacementBatch(t *testing.T) {
 	nftPath := filepath.Join(dir, "nft")
 	fake := `#!/bin/sh
 if [ "$1" = "list" ]; then
-  [ "${4:-}" != flvx ] && [ "${4:-}" != flyx ] || exit 1
+  [ "${4:-}" != flvx ] || exit 1
   exit 0
 fi
 if [ "$1" = "-f" ]; then

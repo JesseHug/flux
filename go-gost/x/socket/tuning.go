@@ -505,29 +505,17 @@ func applyTuning(groupIDs []string, p tuneParams) (tuneStatus, error) {
 		if err := writeFileAtomic(tuneConfPath, []byte(body), 0o644); err != nil {
 			return tuneStatus{}, fmt.Errorf("写入 %s 失败: %v", tuneConfPath, err)
 		}
-		if tuneConfPath == "/etc/sysctl.d/99-flux-tuning.conf" {
-			_ = os.Remove("/etc/sysctl.d/99-flyx-tuning.conf")
-		}
 	} else {
 		if err := os.Remove(tuneConfPath); err != nil && !os.IsNotExist(err) {
 			return tuneStatus{}, err
-		}
-		if tuneConfPath == "/etc/sysctl.d/99-flux-tuning.conf" {
-			_ = os.Remove("/etc/sysctl.d/99-flyx-tuning.conf")
 		}
 	}
 	if chosen["bbr"] && !failed["net.ipv4.tcp_congestion_control"] {
 		if err := os.MkdirAll(filepath.Dir(tuneBBRModule), 0o755); err == nil {
 			_ = writeFileAtomic(tuneBBRModule, []byte("tcp_bbr\n"), 0o644)
-			if tuneBBRModule == "/etc/modules-load.d/flux-bbr.conf" {
-				_ = os.Remove("/etc/modules-load.d/flyx-bbr.conf")
-			}
 		}
 	} else {
 		_ = os.Remove(tuneBBRModule)
-		if tuneBBRModule == "/etc/modules-load.d/flux-bbr.conf" {
-			_ = os.Remove("/etc/modules-load.d/flyx-bbr.conf")
-		}
 	}
 	if len(chosen) > 0 {
 		b, _ := json.Marshal(p)

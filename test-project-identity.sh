@@ -14,12 +14,6 @@ test_agent_installation_identity() (
   SERVER_ADDR="panel.example.com:6365"
   resolve_agent_installation
   [[ "$INSTALL_DIR" == "$root/flux-agent" && "$AGENT_NAME" == flux-agent ]]
-  # Existing flyx-agent installations (3.4-3.6) keep their path and service.
-  mkdir -p "$root/flyx-agent"
-  touch "$root/flyx-agent/config.json" "$root/flyx-agent/flyx-agent"
-  resolve_agent_installation
-  [[ "$INSTALL_DIR" == "$root/flyx-agent" && "$AGENT_NAME" == flyx-agent ]]
-  rm -rf "$root/flyx-agent"
   # flux-panel / FLVX use /etc/flux_agent; another panel's agent is left alone.
   mkdir -p "$root/flux_agent"
   printf '{\n  "addr": "other.example.com:6365",\n  "secret": "theirs"\n}\n' > "$root/flux_agent/config.json"
@@ -56,10 +50,8 @@ test_agent_installation_identity() (
 test_version_precedence() (
   for script in install.sh panel_install.sh; do
     load_script "$script"
-    VERSION= FLUX_VERSION=new FLYX_VERSION=old
+    VERSION= FLUX_VERSION=new
     [[ $(resolve_version) == new ]]
-    unset FLUX_VERSION
-    [[ $(resolve_version) == old ]]
   done
 )
 
@@ -83,32 +75,19 @@ test_panel_legacy_detection() (
   trap 'rm -rf "$root"' EXIT
   cd "$root"
   unset PANEL_BACKEND_CONTAINER PANEL_DEPLOY_DIR
-  fake_image=ghcr.io/kure29/flux-panel-backend:3.3.0
+  fake_image=ghcr.io/jessehug/flux-panel-backend:3.3.0
   docker() {
     [[ "$4" == flux-panel-backend ]] || return 1
     if [[ "$3" == '{{.Config.Image}}' ]]; then printf '%s\n' "$fake_image"; else printf '/flux-panel-backend\n'; fi
   }
   [[ $(detect_panel_backend) == flux-panel-backend ]]
-  # Existing flyx-panel-backend container (3.4-3.6) is preserved.
-  docker() {
-    [[ "$4" == flyx-panel-backend ]] || return 1
-    printf '/flyx-panel-backend\n'
-  }
-  [[ $(detect_panel_backend) == flyx-panel-backend ]]
-  # flux-panel / FLVX run their own flux-panel-backend; it is not treated as ours,
-  # and when both flyx-panel-backend and our flux-panel-backend exist it fails.
-  fake_image=ghcr.io/kure29/flux-panel-backend:3.7.0
-  docker() {
-    if [[ "$3" == '{{.Config.Image}}' ]]; then printf '%s\n' "$fake_image"; else printf '/%s\n' "$4"; fi
-  }
-  if detect_panel_backend >/dev/null 2>&1; then exit 1; fi
   printf 'PANEL_BACKEND_CONTAINER=custom-backend\n' > .env
   [[ $(detect_panel_backend) == custom-backend ]]
   # Another panel's deployment files are never taken for ours.
   printf 'services:\n  backend:\n    image: ghcr.io/sagit-chu/flux-panel-backend:2.0\n' > docker-compose.yml
   ! is_flux_deploy_dir .
   # Installing a historical Compose release keeps its original resource names.
-  printf 'services:\n  backend:\n    image: ghcr.io/kure29/flux-panel-backend:3.3.0\n' > docker-compose.yml
+  printf 'services:\n  backend:\n    image: ghcr.io/jessehug/flux-panel-backend:3.3.0\n' > docker-compose.yml
   is_flux_deploy_dir .
   write_new_panel_identity
   [[ $(get_env_var FLUX_SQLITE_VOLUME) == sqlite_data ]]
@@ -164,7 +143,7 @@ if command -v docker >/dev/null && docker compose version >/dev/null 2>&1; then
   python3 - "$ROOT_DIR" <<'PYCOMPOSE'
 import json, os, pathlib, subprocess, sys, tempfile
 root=pathlib.Path(sys.argv[1])
-env={k:v for k,v in os.environ.items() if not k.startswith(('FLYX_','FLUX_','FLVX_','PANEL_','POSTGRES_','COMPOSE_'))}
+env={k:v for k,v in os.environ.items() if not k.startswith(('FLUX_','FLVX_','PANEL_','POSTGRES_','COMPOSE_'))}
 base='JWT_SECRET=test-only\nBACKEND_PORT=6365\nFRONTEND_PORT=6366\nFLUX_VERSION=old\nFLVX_WEBAUTHN_ORIGIN=https://panel.example.com\n'
 with tempfile.TemporaryDirectory(prefix='flux-compose-') as tmp:
  tmp=pathlib.Path(tmp)
@@ -183,7 +162,7 @@ with tempfile.TemporaryDirectory(prefix='flux-compose-') as tmp:
   assert after['services']['backend']['environment']['FLUX_WEBAUTHN_ORIGIN']=='https://panel.example.com'
   new=render(root/name,base+'FLUX_VERSION=new\nFLUX_WEBAUTHN_ORIGIN=\nPANEL_BACKEND_CONTAINER=flux-panel-backend\nPANEL_FRONTEND_CONTAINER=flux-panel-frontend\nPANEL_POSTGRES_CONTAINER=flux-panel-postgres\nFLUX_SQLITE_VOLUME=flux-sqlite-data\nFLUX_POSTGRES_VOLUME=flux-postgres-data\nFLUX_NETWORK=flux-network\n')
   assert new['services']['backend']['container_name']=='flux-panel-backend'
-  assert new['services']['backend']['image']=='ghcr.io/kure29/flux-panel-backend:new'
+  assert new['services']['backend']['image']=='ghcr.io/jessehug/flux-panel-backend:new'
   assert new['volumes']['sqlite_data']['name']=='flux-sqlite-data'
   assert new['volumes']['postgres_data']['name']=='flux-postgres-data'
   assert new['services']['backend']['environment']['FLUX_WEBAUTHN_ORIGIN']==''

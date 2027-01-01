@@ -33,7 +33,7 @@ func TestAgentUninstallScriptRemovesServiceAndDirectory(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell script")
 	}
-	for _, name := range []string{"flux-agent", "flyx-agent", "flux_agent"} {
+	for _, name := range []string{"flux-agent", "flux_agent"} {
 		t.Run(name, func(t *testing.T) {
 			root, dir, binary := fakeInstall(t, name)
 			if err := os.MkdirAll(uninstallSystemdDir, 0o755); err != nil {

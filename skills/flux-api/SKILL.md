@@ -12,7 +12,7 @@ metadata:
 
 # FLUX API Operations
 
-For existing installations, read `FLUX_BASE_URL`, `FLUX_USERNAME` and `FLUX_PASSWORD` first; when a variable is unset, accept its corresponding `FLYX_` or `FLVX_` legacy alias. An explicitly supplied new value takes precedence.
+For existing installations, read `FLUX_BASE_URL`, `FLUX_USERNAME` and `FLUX_PASSWORD` first; when a variable is unset, accept its corresponding `FLVX_` legacy alias. An explicitly supplied new value takes precedence.
 
 Operate FLUX panel through REST API. All endpoints use POST method and return JSON with `{code, msg, data, ts}` envelope.
 

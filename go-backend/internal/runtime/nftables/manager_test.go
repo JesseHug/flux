@@ -93,7 +93,7 @@ func TestManagerCollectCountersParsesRunnerTableJSON(t *testing.T) {
 				"family": "inet",
 				"table": "flvx",
 				"chain": "forward",
-				"comment": "flyx forward:77 to-target tcp",
+				"comment": "flux forward:77 to-target tcp",
 				"expr": [
 					{"counter": {"packets": 3, "bytes": 2048}}
 				]

@@ -8,7 +8,7 @@ export LC_ALL=C
 
 
 # GitHub repo used for release downloads
-REPO="kure29/flyx"
+REPO="JesseHug/flux"
 
 # 固定版本号（Release 构建时自动填充，留空则获取最新版）
 PINNED_VERSION=""
@@ -104,10 +104,6 @@ resolve_version() {
   fi
   if [[ -n "${FLUX_VERSION:-}" ]]; then
     echo "$FLUX_VERSION"
-    return 0
-  fi
-  if [[ -n "${FLYX_VERSION:-}" ]]; then
-    echo "$FLYX_VERSION"
     return 0
   fi
   if [[ -n "${PINNED_VERSION:-}" ]]; then
@@ -367,19 +363,14 @@ detect_panel_backend() {
   if [[ -n "$current" ]] && ! is_flux_container flux-panel-backend; then
     current=""
   fi
-  mid=$(docker inspect -f '{{.Name}}' flyx-panel-backend 2>/dev/null || true)
-  if [[ -n "$current" && -n "$mid" ]]; then
-    echo "❌ 同时发现新旧面板，请通过 PANEL_BACKEND_CONTAINER 指定要管理的实例。" >&2
-    return 1
-  fi
-  if [[ -n "$mid" ]]; then printf '%s' flyx-panel-backend; else printf '%s' "$DEFAULT_PANEL_BACKEND_CONTAINER"; fi
+  printf '%s' "$DEFAULT_PANEL_BACKEND_CONTAINER"
 }
 
 write_new_panel_identity() {
   local backend=flux-panel-backend frontend=flux-panel-frontend postgres=flux-panel-postgres
   local sqlite_volume=flux-sqlite-data postgres_volume=flux-postgres-data network=flux-network
   # Installing an older release must use names its Compose file understands.
-  if [[ -f docker-compose.yml ]] && ! grep -Fq 'FLUX_SQLITE_VOLUME' docker-compose.yml && ! grep -Fq 'FLYX_SQLITE_VOLUME' docker-compose.yml; then
+  if [[ -f docker-compose.yml ]] && ! grep -Fq 'FLUX_SQLITE_VOLUME' docker-compose.yml; then
     backend=flux-panel-backend frontend=vite-frontend postgres=flux-panel-postgres
     sqlite_volume=sqlite_data postgres_volume=postgres_data network=gost-network
   fi
@@ -387,11 +378,8 @@ write_new_panel_identity() {
   upsert_env_var .env PANEL_FRONTEND_CONTAINER "$frontend"
   upsert_env_var .env PANEL_POSTGRES_CONTAINER "$postgres"
   upsert_env_var .env FLUX_SQLITE_VOLUME "$sqlite_volume"
-  upsert_env_var .env FLYX_SQLITE_VOLUME "$sqlite_volume"
   upsert_env_var .env FLUX_POSTGRES_VOLUME "$postgres_volume"
-  upsert_env_var .env FLYX_POSTGRES_VOLUME "$postgres_volume"
   upsert_env_var .env FLUX_NETWORK "$network"
-  upsert_env_var .env FLYX_NETWORK "$network"
   PANEL_BACKEND_CONTAINER="$backend"
   PANEL_POSTGRES_CONTAINER="$postgres"
 }
@@ -421,8 +409,6 @@ resolve_panel_deployment() {
     deploy_dir=$(pwd -P)
   elif is_flux_deploy_dir "$DEFAULT_PANEL_DEPLOY_DIR"; then
     deploy_dir="$DEFAULT_PANEL_DEPLOY_DIR"
-  elif is_flux_deploy_dir "/opt/flyx-panel"; then
-    deploy_dir="/opt/flyx-panel"
   else
     echo "❌ 无法识别 FLUX 面板部署目录：未找到 FLUX 容器的 Compose 标签，当前目录和 $DEFAULT_PANEL_DEPLOY_DIR 也没有 FLUX 的部署配置"
     return 1
@@ -572,7 +558,7 @@ download_panel_update_compose() {
 }
 
 validate_panel_update_compose() {
-  if ! FLYX_VERSION="$LATEST_VERSION" FLUX_VERSION="$LATEST_VERSION" run_panel_compose -f "$UPDATE_COMPOSE_CANDIDATE" config -q; then
+  if ! FLUX_VERSION="$LATEST_VERSION" run_panel_compose -f "$UPDATE_COMPOSE_CANDIDATE" config -q; then
     echo "❌ 新 Compose 配置校验失败，更新终止"
     return 1
   fi
@@ -657,9 +643,9 @@ pull_panel_update_images() {
   local db_type="$1"
 
   if [[ "$db_type" == "postgres" ]]; then
-    FLYX_VERSION="$LATEST_VERSION" FLUX_VERSION="$LATEST_VERSION" run_panel_compose -f "$UPDATE_COMPOSE_CANDIDATE" pull backend frontend postgres
+    FLUX_VERSION="$LATEST_VERSION" run_panel_compose -f "$UPDATE_COMPOSE_CANDIDATE" pull backend frontend postgres
   else
-    FLYX_VERSION="$LATEST_VERSION" FLUX_VERSION="$LATEST_VERSION" run_panel_compose -f "$UPDATE_COMPOSE_CANDIDATE" pull backend frontend
+    FLUX_VERSION="$LATEST_VERSION" run_panel_compose -f "$UPDATE_COMPOSE_CANDIDATE" pull backend frontend
   fi
 }
 
@@ -669,7 +655,7 @@ activate_panel_update_files() {
     return 1
   fi
   UPDATE_COMPOSE_CANDIDATE=""
-  if ! upsert_env_var ".env" "FLYX_VERSION" "$LATEST_VERSION" || ! upsert_env_var ".env" "FLUX_VERSION" "$LATEST_VERSION"; then
+  if ! upsert_env_var ".env" "FLUX_VERSION" "$LATEST_VERSION"; then
     echo "❌ 更新版本配置失败"
     return 1
   fi
@@ -918,7 +904,6 @@ JWT_SECRET=$JWT_SECRET
 FRONTEND_PORT=$FRONTEND_PORT
 BACKEND_PORT=$BACKEND_PORT
 FLUX_VERSION=$RESOLVED_VERSION
-FLYX_VERSION=$RESOLVED_VERSION
 
 DB_TYPE=$DB_TYPE
 DATABASE_URL=$DATABASE_URL
@@ -1055,10 +1040,8 @@ migrate_to_postgres() {
   echo "🛑 停止当前服务..."
   resolve_panel_deployment || return 1
   sqlite_volume=$(get_env_var FLUX_SQLITE_VOLUME)
-  sqlite_volume=${sqlite_volume:-$(get_env_var FLYX_SQLITE_VOLUME)}
   sqlite_volume=${sqlite_volume:-sqlite_data}
   network=$(get_env_var FLUX_NETWORK)
-  network=${network:-$(get_env_var FLYX_NETWORK)}
   network=${network:-gost-network}
   frontend_container=$(get_env_var PANEL_FRONTEND_CONTAINER)
   frontend_container=${frontend_container:-vite-frontend}

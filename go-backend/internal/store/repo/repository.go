@@ -331,7 +331,7 @@ func seedData(db *gorm.DB) {
 	appNameConfig := model.ViteConfig{ID: 1, Name: "app_name", Value: "FLUX", Time: 1755147963000}
 	db.Where("id = ?", 1).FirstOrCreate(&appNameConfig)
 	// Migrate legacy default names to the current product name (FLUX).
-	db.Model(&model.ViteConfig{}).Where("name = ? AND value IN (?)", "app_name", []string{"flux", "FLVX", "FLYX"}).Update("value", "FLUX")
+	db.Model(&model.ViteConfig{}).Where("name = ? AND value IN (?)", "app_name", []string{"flux", "FLVX"}).Update("value", "FLUX")
 	now := time.Now().UnixMilli()
 	for name, value := range map[string]string{
 		"hide_footer_brand": "false",

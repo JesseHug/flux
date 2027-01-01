@@ -2,10 +2,7 @@
 // made during the transition. Callers retain their existing storage error handling.
 const legacyKeys = (key: string): string[] => {
   if (/^flux([:_])/.test(key)) {
-    return [
-      key.replace(/^flux([:_])/, "flyx$1"),
-      key.replace(/^flux([:_])/, "flvx$1"),
-    ];
+    return [key.replace(/^flux([:_])/, "flvx$1")];
   }
 
   return [];

@@ -53,7 +53,7 @@ FLUX — traffic forwarding panel: Go admin API + Vite/React UI + Go agent.
 
 ## Anti-patterns
 
-- `install.sh` / `panel_install.sh`: `REPO` must stay `kure29/flyx` (this repo is independent of upstream; don't sync it back). The release job rewrites `REPO`, the version and `PINNED_VERSION` in the release copies, so don't hand-edit those for a release.
+- `install.sh` / `panel_install.sh`: `REPO` is `JesseHug/flux`. The release job also rewrites `REPO`, the version and `PINNED_VERSION` in the release copies, so don't hand-edit those for a release.
 - Don't edit `go-gost/x/internal/util/grpc/proto/*.pb.go` (generated).
 - Don't add frontend tests (no Vitest/Jest configured).
 - Don't reintroduce `@heroui/*` or `@nextui-org/*` packages.
@@ -62,11 +62,11 @@ FLUX — traffic forwarding panel: Go admin API + Vite/React UI + Go agent.
 
 - Backend: `(cd go-backend && go test ./...)` — includes contract tests in `tests/contract/`.
 - Frontend: no test infrastructure.
-- CI runs `gofmt -l`, `go vet` and `go test ./...` on `go-backend`, `eslint .` on the frontend, plus one PostgreSQL contract test (env var `FLUX_POSTGRES_TEST_DSN`, legacy `FLYX_POSTGRES_TEST_DSN` / `FLVX_POSTGRES_TEST_DSN` accepted).
+- CI runs `gofmt -l`, `go vet` and `go test ./...` on `go-backend`, `eslint .` on the frontend, plus one PostgreSQL contract test (env var `FLUX_POSTGRES_TEST_DSN`, legacy `FLVX_POSTGRES_TEST_DSN` accepted).
 
 ## Build quirks
 
 - `vite-frontend` uses `rolldown-vite` (Rust bundler), not standard Vite.
 - `vite.config.ts`: PWA via `vite-plugin-pwa`; build uses default minify and treeshake, no sourcemaps.
 - CI builds `go-gost` with `CGO_ENABLED=0` then compresses with UPX `--best --lzma`.
-- The release also pushes the node agent image `ghcr.io/<owner>/flux-agent` (plus `flyx-agent` alias) from `go-gost/docker/` (same UPX binaries). In the container (`FLUX_AGENT_CONTAINER=1` (legacy `FLYX_AGENT_CONTAINER` accepted)) there is no systemd: upgrade/rollback swap the running agent binary (`/etc/flux-agent/flux-agent` for new installs, legacy paths retained for upgrades) and stop the agent so the restart policy brings it back.
+- The release also pushes the node agent image `ghcr.io/<owner>/flux-agent` from `go-gost/docker/` (same UPX binaries). In the container (`FLUX_AGENT_CONTAINER=1`) there is no systemd: upgrade/rollback swap the running agent binary (`/etc/flux-agent/flux-agent` for new installs, legacy `/etc/flux_agent` retained) and stop the agent so the restart policy brings it back.

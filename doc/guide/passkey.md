@@ -37,4 +37,4 @@
 
 建议保留至少一种可用的密码恢复途径。数据库级备份会保留密钥记录；当前面板的 JSON 导出不包含通行证密钥，使用 JSON 导入迁移后，用户需要通过密码登录并重新绑定。
 
-旧的 `FLYX_WEBAUTHN_ORIGIN` / `FLVX_WEBAUTHN_ORIGIN` 仍受支持；同时存在时优先使用 `FLUX_WEBAUTHN_ORIGIN`（显式空值表示停用）。迁移变量名称不需要重新注册密钥，公开 origin 应保持不变。
+旧的 `FLVX_WEBAUTHN_ORIGIN` 仍受支持；同时存在时优先使用 `FLUX_WEBAUTHN_ORIGIN`（显式空值表示停用）。迁移变量名称不需要重新注册密钥，公开 origin 应保持不变。

@@ -16,7 +16,6 @@ COPY --chmod=755 gost-${TARGETARCH} /usr/local/bin/flux-agent
 COPY --chmod=755 entrypoint.sh /usr/local/bin/flux-agent-entrypoint
 
 ENV FLUX_AGENT_CONTAINER=1 \
-    FLYX_AGENT_CONTAINER=1 \
     FLUX_AGENT_IMAGE_VERSION=${VERSION}
 
 VOLUME /etc/flux-agent
