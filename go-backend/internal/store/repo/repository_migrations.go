@@ -61,7 +61,7 @@ func prepareSQLiteLegacyColumns(db *gorm.DB) error {
 	m := db.Migrator()
 
 	if m.HasTable(&model.Node{}) {
-		for _, field := range []string{"ServerIPV4", "ServerIPV6", "ExtraIPs", "TCPListenAddr", "UDPListenAddr", "Inx", "IsRemote", "RemoteURL", "RemoteToken", "RemoteConfig", "ForwardMode", "Remark", "ExpiryTime", "RenewalCycle", "ExpiryReminderDismissed", "LatencyTargets", "NotifyEvents", "NftError", "StatsCapable"} {
+		for _, field := range []string{"ServerIPV4", "ServerIPV6", "ExtraIPs", "TCPListenAddr", "UDPListenAddr", "Inx", "IsRemote", "RemoteURL", "RemoteToken", "RemoteConfig", "ForwardMode", "Remark", "ExpiryTime", "RenewalCycle", "ExpiryReminderDismissed", "LatencyTargets", "NotifyEvents", "NftError", "StatsCapable", "TrafficGuard", "TrafficPaused", "TrafficGuardError", "TrafficQuotaGB", "TrafficCalc", "TrafficResetDay", "TrafficAdjustUp", "TrafficAdjustDown", "TrafficAdjustPeriod"} {
 			if m.HasColumn(&model.Node{}, field) {
 				continue
 			}
@@ -83,7 +83,7 @@ func prepareSQLiteLegacyColumns(db *gorm.DB) error {
 	}
 
 	if m.HasTable(&model.Forward{}) {
-		for _, field := range []string{"MaxConn", "IPMaxConn", "IPSpeedID", "ProxyProtocol", "ProxyProtocolReceive", "ProxyProtocolSend"} {
+		for _, field := range []string{"MaxConn", "IPMaxConn", "IPSpeedID", "ProxyProtocol", "ProxyProtocolReceive", "ProxyProtocolSend", "QuotaPaused"} {
 			if m.HasColumn(&model.Forward{}, field) {
 				continue
 			}

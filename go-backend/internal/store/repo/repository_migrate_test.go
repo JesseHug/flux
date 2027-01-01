@@ -52,10 +52,72 @@ func TestPrepareSQLiteLegacyColumnsAddsNodeMetadataColumns(t *testing.T) {
 	}
 
 	m := db.Migrator()
-	for _, field := range []string{"ForwardMode", "Remark", "ExpiryTime", "RenewalCycle", "LatencyTargets", "NotifyEvents", "NftError", "StatsCapable"} {
+	for _, field := range []string{"ForwardMode", "Remark", "ExpiryTime", "RenewalCycle", "LatencyTargets", "NotifyEvents", "NftError", "StatsCapable", "TrafficGuard", "TrafficPaused", "TrafficGuardError", "TrafficQuotaGB", "TrafficCalc", "TrafficResetDay", "TrafficAdjustUp", "TrafficAdjustDown", "TrafficAdjustPeriod"} {
 		if !m.HasColumn(&model.Node{}, field) {
 			t.Fatalf("expected node.%s column to exist", field)
 		}
+	}
+}
+
+func TestOpenBackfillsSQLiteLegacyNodeTrafficGuardColumns(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "legacy-node.db")
+	db, err := gorm.Open(gsqlite.Open(dbPath), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatalf("open legacy sqlite: %v", err)
+	}
+
+	if err := db.Exec(`
+		CREATE TABLE node (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name VARCHAR(100) NOT NULL,
+			secret VARCHAR(100) NOT NULL,
+			server_ip VARCHAR(100) NOT NULL,
+			port TEXT NOT NULL,
+			interface_name VARCHAR(200),
+			version VARCHAR(100),
+			http INTEGER NOT NULL DEFAULT 0,
+			tls INTEGER NOT NULL DEFAULT 0,
+			socks INTEGER NOT NULL DEFAULT 0,
+			created_time INTEGER NOT NULL,
+			updated_time INTEGER,
+			status INTEGER NOT NULL
+		)
+	`).Error; err != nil {
+		t.Fatalf("create legacy node table: %v", err)
+	}
+	if err := db.Exec(`
+		INSERT INTO node(id, name, secret, server_ip, port, created_time, status)
+		VALUES(1, 'legacy-node', 'secret', '198.51.100.1', '30000', 1, 1)
+	`).Error; err != nil {
+		t.Fatalf("insert legacy node: %v", err)
+	}
+	if sqlDB, _ := db.DB(); sqlDB != nil {
+		_ = sqlDB.Close()
+	}
+
+	r, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("open migrated sqlite: %v", err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+
+	var guard, paused bool
+	var guardErr, calc string
+	var quotaGB, adjUp, adjDown, adjPeriod int64
+	var resetDay int
+	if err := r.DB().Raw(`
+		SELECT traffic_guard, traffic_paused, traffic_guard_error,
+		       traffic_quota_gb, traffic_calc, traffic_reset_day,
+		       traffic_adjust_up, traffic_adjust_down, traffic_adjust_period
+		FROM node WHERE id = 1
+	`).Row().Scan(&guard, &paused, &guardErr, &quotaGB, &calc, &resetDay, &adjUp, &adjDown, &adjPeriod); err != nil {
+		t.Fatalf("query traffic guard defaults: %v", err)
+	}
+	if guard || paused || guardErr != "" || quotaGB != 0 || calc != "" || resetDay != 0 || adjUp != 0 || adjDown != 0 || adjPeriod != 0 {
+		t.Fatalf("unexpected defaults: guard=%v paused=%v err=%q quota=%d calc=%q reset=%d adj=%d/%d/%d",
+			guard, paused, guardErr, quotaGB, calc, resetDay, adjUp, adjDown, adjPeriod)
 	}
 }
 
@@ -163,19 +225,20 @@ func TestOpenBackfillsSQLiteLegacyForwardColumns(t *testing.T) {
 	t.Cleanup(func() { _ = r.Close() })
 
 	m := r.DB().Migrator()
-	for _, field := range []string{"MaxConn", "IPMaxConn", "IPSpeedID", "ProxyProtocol"} {
+	for _, field := range []string{"MaxConn", "IPMaxConn", "IPSpeedID", "ProxyProtocol", "QuotaPaused"} {
 		if !m.HasColumn(&model.Forward{}, field) {
 			t.Fatalf("expected forward.%s column to exist", field)
 		}
 	}
 
 	var maxConn, ipMaxConn, proxyProtocol int
+	var quotaPaused bool
 	var ipSpeedID sql.NullInt64
-	if err := r.DB().Raw(`SELECT max_conn, ip_max_conn, ip_speed_id, proxy_protocol FROM forward WHERE id = 1`).Row().Scan(&maxConn, &ipMaxConn, &ipSpeedID, &proxyProtocol); err != nil {
+	if err := r.DB().Raw(`SELECT max_conn, ip_max_conn, ip_speed_id, proxy_protocol, quota_paused FROM forward WHERE id = 1`).Row().Scan(&maxConn, &ipMaxConn, &ipSpeedID, &proxyProtocol, &quotaPaused); err != nil {
 		t.Fatalf("query forward defaults: %v", err)
 	}
-	if maxConn != 0 || ipMaxConn != 0 || ipSpeedID.Valid || proxyProtocol != 0 {
-		t.Fatalf("expected default forward columns 0/0/NULL/0, got max_conn=%d ip_max_conn=%d ip_speed_id=%+v proxy_protocol=%d", maxConn, ipMaxConn, ipSpeedID, proxyProtocol)
+	if maxConn != 0 || ipMaxConn != 0 || ipSpeedID.Valid || proxyProtocol != 0 || quotaPaused {
+		t.Fatalf("expected default forward columns 0/0/NULL/0/false, got max_conn=%d ip_max_conn=%d ip_speed_id=%+v proxy_protocol=%d quota_paused=%v", maxConn, ipMaxConn, ipSpeedID, proxyProtocol, quotaPaused)
 	}
 }
 
