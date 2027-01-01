@@ -88,13 +88,13 @@ func gistInt64(cfg map[string]string, key string) int64 {
 type gistEnvelope struct {
 	Format string `json:"flux,omitempty"`
 	V      int    `json:"v"`
-	KDF          string `json:"kdf"`
-	N            int    `json:"n"`
-	R            int    `json:"r"`
-	P            int    `json:"p"`
-	Salt         string `json:"salt"`
-	Nonce        string `json:"nonce"`
-	Data         string `json:"data"`
+	KDF    string `json:"kdf"`
+	N      int    `json:"n"`
+	R      int    `json:"r"`
+	P      int    `json:"p"`
+	Salt   string `json:"salt"`
+	Nonce  string `json:"nonce"`
+	Data   string `json:"data"`
 }
 
 const gistEnvelopeFormat = "encrypted-backup"
