@@ -68,8 +68,8 @@ func TestExternalInboundImportContract(t *testing.T) {
 	}
 	// Replacing the parameters with a new link moves the address too.
 	newLink := "trojan://p2@198.51.100.21:9000?sni=t.example.com#x"
-	if msg := update(`{"id":` + jsonInt64(id) + `,"name":"新落地","host":"198.51.100.20","port":8388,"link":"` + newLink + `","relayOnly":true}`); msg != "操作成功" {
-		t.Fatalf("replace: %s", msg)
+	if out := kernelContractPost(t, router, admin, "/api/v1/inbound/external/update", `{"id":`+jsonInt64(id)+`,"name":"新落地","host":"198.51.100.20","port":8388,"link":"`+newLink+`","relayOnly":true}`); out.Code != 0 || !strings.Contains(out.Msg, "已保存") || !strings.Contains(out.Msg, "不在线") {
+		t.Fatalf("replace: %+v", out)
 	}
 	item = kernelContractPost(t, router, admin, "/api/v1/inbound/list", `{}`).Data.([]interface{})[0].(map[string]interface{})
 	if item["protocol"] != "trojan" || item["importedSummary"] != "Trojan" || item["name"] != "新落地" {
