@@ -4,6 +4,13 @@
 
 完整的提交记录见 [GitHub Releases](https://github.com/JesseHug/flux/releases)。
 
+## 4.0.1
+
+2027-01-01
+
+- **修复老版 SQLite 数据库升级至 `4.0.0` 后缺少表字段的问题**：在 `prepareSQLiteLegacyColumns` 补齐 `node` 表月流量保护相关 9 列（`traffic_guard`、`traffic_paused`、`traffic_guard_error`、`traffic_quota_gb`、`traffic_calc`、`traffic_reset_day`、`traffic_adjust_up`、`traffic_adjust_down`、`traffic_adjust_period`）与 `forward.quota_paused` 的自动迁移，消除后台每 30 秒出现的 `no such column: traffic_guard / quota_paused` 报错
+- **升级**：只需升级面板（节点 Agent 无需升级）
+
 ## 4.0.0
 
 2027-01-01
