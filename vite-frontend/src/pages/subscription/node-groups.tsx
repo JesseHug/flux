@@ -41,6 +41,7 @@ const MULTI_USER_PROTOCOLS = new Set([
   "tuic",
   "anytls",
   "naive",
+  "tsubasa",
 ]);
 
 const usesSharedCredentials = (inbound: InboundApiItem) =>
@@ -59,6 +60,7 @@ const isUnmeteredInbound = (
 
   if (!node) return false;
   if (node.forwardMode === "lite") return true;
+  if (inbound.kernelType === "tsubasa") return false;
   if (!node.nftError) return false;
 
   return !(inbound.kernelType === "xray" && Boolean(node.statsCapable));

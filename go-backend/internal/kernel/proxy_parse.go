@@ -162,6 +162,10 @@ func validateProxyCredentials(p Proxy) error {
 		if tr := strings.ToUpper(p.str("transport")); tr != "TCP" && tr != "UDP" {
 			return errors.New("Mieru 传输协议必须是 TCP 或 UDP")
 		}
+	case "tsubasa":
+		if p.str("password") == "" {
+			return errors.New("缺少密码")
+		}
 	}
 	return nil
 }
@@ -187,6 +191,8 @@ func parseURI(line string) (Proxy, error) {
 		return parseUserURI("anytls", rest)
 	case "mierus":
 		return parseMieruURI(rest)
+	case "tsubasa":
+		return parseTsubasaURI(rest)
 	case "socks", "socks5":
 		return parseSocksURI(rest)
 	case "http", "https":
@@ -586,6 +592,63 @@ func parseMieruPortRange(spec string) (int, int, error) {
 		return 0, 0, errors.New("Mieru 端口范围不正确")
 	}
 	return begin, end, nil
+}
+
+// parseTsubasaURI parses official tsubasa://PASSWORD@host:port?...#name links.
+func parseTsubasaURI(rest string) (Proxy, error) {
+	u, err := url.Parse("tsubasa://" + rest)
+	if err != nil {
+		return nil, errors.New("tsubasa 链接格式不正确")
+	}
+	if u.Host == "" {
+		return nil, errors.New("tsubasa 链接缺少服务器地址")
+	}
+	host, port, err := ParseImportHostPort(u.Host)
+	if err != nil {
+		return nil, err
+	}
+	password := ""
+	if u.User != nil {
+		password = u.User.Username()
+		if suffix, ok := u.User.Password(); ok {
+			password += ":" + suffix
+		}
+	}
+	if password == "" {
+		return nil, errors.New("tsubasa 链接缺少密码")
+	}
+	q := u.Query()
+	transport := strings.ToLower(strings.TrimSpace(q.Get("transport")))
+	if transport == "" {
+		transport = "udp"
+	}
+	switch transport {
+	case "udp", "faketcp", "faketcp-auto":
+	default:
+		return nil, fmt.Errorf("不支持的 Tsubasa 传输协议 %q", transport)
+	}
+	look := strings.ToLower(strings.TrimSpace(q.Get("look")))
+	obfsPrefix := strings.ToLower(strings.TrimSpace(q.Get("obfs")))
+	if look != "" && look != "quic" && look != "tls" {
+		return nil, fmt.Errorf("不支持的 Tsubasa 伪装模式 %q", look)
+	}
+	p := Proxy{
+		"type":      "tsubasa",
+		"name":      strings.TrimSpace(u.Fragment),
+		"server":    host,
+		"port":      port,
+		"password":  password,
+		"transport": transport,
+	}
+	p.set("look", look)
+	p.set("obfs", obfsPrefix)
+	p.set("hello", strings.ToLower(strings.TrimSpace(q.Get("hello"))))
+	p.set("sni", strings.TrimSpace(q.Get("sni")))
+	p.set("ip", strings.TrimSpace(q.Get("ip")))
+	p.set("also", strings.TrimSpace(q.Get("also")))
+	p.set("ports", strings.TrimSpace(q.Get("ports")))
+	p.set("via", strings.TrimSpace(q.Get("via")))
+	return p, nil
 }
 
 func firstNonEmptyString(values ...string) string {

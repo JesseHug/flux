@@ -101,7 +101,7 @@ function kernelIcon(type: string, isRelay?: boolean) {
   if (isRelay) return ArrowLeftRight;
   if (type === "singbox") return Layers;
   if (type === "snell") return Zap;
-  if (type === "mieru") return Shield;
+  if (type === "mieru" || type === "tsubasa") return Shield;
 
   return Cpu;
 }

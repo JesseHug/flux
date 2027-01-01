@@ -14,6 +14,7 @@ const (
 	TypeSingbox = "singbox"
 	TypeSnell   = "snell"
 	TypeMieru   = "mieru"
+	TypeTsubasa = "tsubasa"
 )
 
 const (
@@ -26,6 +27,7 @@ const (
 	ProtocolAnyTLS      = "anytls"
 	ProtocolSnell       = "snell"
 	ProtocolMieru       = "mieru"
+	ProtocolTsubasa     = "tsubasa"
 	ProtocolNaive       = "naive"
 	ProtocolSOCKS       = "socks"
 	ProtocolHTTP        = "http"
@@ -38,8 +40,10 @@ const (
 	TransportGRPC  = "grpc"
 	TransportXHTTP = "xhttp"
 	TransportQUIC  = "quic"
-	// TransportUDP is WireGuard / Mieru UDP transport.
+	// TransportUDP is WireGuard / Mieru / Tsubasa UDP transport.
 	TransportUDP = "udp"
+	// TransportAuto is Tsubasa's dual UDP + Fake-TCP auto transport.
+	TransportAuto = "auto"
 )
 
 const (
@@ -200,6 +204,18 @@ var mieruDownload = &Download{
 	Mirrorable:  true,
 }
 
+// Tsubasa (tsubasa-tun) publishes Linux tarballs and SHA-256 asset digests on
+// GitHub (amd64 and arm64).
+var tsubasaDownload = &Download{
+	URL:         "https://github.com/AFK-in-RL/tsubasa/releases/download/v{VERSION}/tsubasa-{VERSION}-linux-{ARCH}.tar.gz",
+	Archive:     "tar.gz",
+	BinName:     "tsubasa-tun",
+	ArchMap:     map[string]string{"amd64": "amd64", "arm64": "arm64"},
+	GitHubRepo:  "AFK-in-RL/tsubasa",
+	GitHubAsset: "tsubasa-{VERSION}-linux-{ARCH}.tar.gz",
+	Mirrorable:  true,
+}
+
 var catalog = []Info{
 	{
 		Type:        TypeXray,
@@ -293,6 +309,20 @@ var catalog = []Info{
 			{Protocol: ProtocolMieru, Transports: []TransportCap{
 				{Type: TransportTCP, Securities: []string{SecurityNone}},
 				{Type: TransportUDP, Securities: []string{SecurityNone}},
+			}},
+		},
+	},
+	{
+		Type:        TypeTsubasa,
+		Name:        "Tsubasa",
+		Implemented: true,
+		ReleaseRepo: "AFK-in-RL/tsubasa",
+		CertModes:   []string{},
+		Download:    tsubasaDownload,
+		Protocols: []ProtocolCap{
+			{Protocol: ProtocolTsubasa, Transports: []TransportCap{
+				{Type: TransportUDP, Securities: []string{SecurityNone}},
+				{Type: TransportAuto, Securities: []string{SecurityNone}},
 			}},
 		},
 	},

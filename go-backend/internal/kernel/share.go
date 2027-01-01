@@ -139,6 +139,8 @@ const (
 	// FormatStash is a Clash profile for Stash: its rule sets are YAML,
 	// since only Mihomo reads .mrs, and it leaves out Mihomo-only settings.
 	FormatStash = "stash"
+	// FormatTsubasa exports plaintext tsubasa:// lines for yamabiko.
+	FormatTsubasa = "tsubasa"
 )
 
 func (e Endpoint) selfSigned() bool {
@@ -271,6 +273,8 @@ func ShareURI(e Endpoint) (string, bool) {
 		}
 		return fmt.Sprintf("anytls://%s@%s/?%s#%s", url.PathEscape(in.Settings.Password), hostPort(e.Host, e.Port),
 			q.Encode(), url.PathEscape(e.Name)), true
+	case ProtocolTsubasa:
+		return buildTsubasaURI(e), true
 	}
 	// Snell has no standard share link; it is only exported to Surge.
 	return "", false
@@ -386,8 +390,8 @@ func ClashProxy(e Endpoint) (yamlNode, bool) {
 		return proxyClash(e)
 	}
 	in := e.Inbound
-	if in.Protocol == ProtocolNaive || (in.Transport.Type == TransportXHTTP && in.Protocol != ProtocolVLESS) {
-		// Mihomo has no NaïveProxy client and only implements XHTTP on VLESS.
+	if in.Protocol == ProtocolNaive || in.Protocol == ProtocolTsubasa || (in.Transport.Type == TransportXHTTP && in.Protocol != ProtocolVLESS) {
+		// Mihomo has no NaïveProxy or Tsubasa client and only implements XHTTP on VLESS.
 		return nil, false
 	}
 	switch in.Protocol {
@@ -533,7 +537,7 @@ func singboxOutbounds(e Endpoint, snell bool) ([]map[string]interface{}, bool) {
 		return proxySingbox(e)
 	}
 	in := e.Inbound
-	if in.Protocol == ProtocolSnell && !snell {
+	if in.Protocol == ProtocolTsubasa || (in.Protocol == ProtocolSnell && !snell) {
 		return nil, false
 	}
 	o, ok := singboxOutbound(e)
@@ -704,6 +708,9 @@ func SurgeLine(e Endpoint) (string, bool) {
 		return proxySurge(e)
 	}
 	in := e.Inbound
+	if in.Protocol == ProtocolTsubasa {
+		return "", false
+	}
 	if in.Protocol != ProtocolVLESS && (in.Security.Type == SecurityReality || in.Transport.Type == TransportGRPC || in.Transport.Type == TransportXHTTP) {
 		return "", false
 	}
@@ -869,6 +876,8 @@ func FormatForUserAgent(ua string) string {
 		return FormatStash
 	case strings.Contains(ua, "clash") || strings.Contains(ua, "mihomo") || strings.Contains(ua, "meta"):
 		return FormatClash
+	case strings.Contains(ua, "yamabiko") || strings.Contains(ua, "tsubasa"):
+		return FormatTsubasa
 	case strings.Contains(ua, "surge"):
 		return FormatSurge
 	}
@@ -907,6 +916,20 @@ func Subscription(format string, endpoints []Endpoint, opts SubOptions) (string,
 			}
 		}
 		return base64.StdEncoding.EncodeToString([]byte(strings.Join(lines, "\n"))), "text/plain; charset=utf-8", nil
+	case FormatTsubasa:
+		lines := make([]string, 0, len(endpoints))
+		for _, e := range endpoints {
+			if e.Inbound.Protocol != ProtocolTsubasa && (e.Proxy == nil || e.Proxy.Type() != "tsubasa") {
+				continue
+			}
+			if uri, ok := ShareURI(e); ok {
+				lines = append(lines, uri)
+			}
+		}
+		if len(lines) == 0 {
+			return "", "text/plain; charset=utf-8", nil
+		}
+		return strings.Join(lines, "\n") + "\n", "text/plain; charset=utf-8", nil
 	case FormatClash:
 		return clashProfile(endpoints, groups, opts, false), "text/yaml; charset=utf-8", nil
 	case FormatStash:

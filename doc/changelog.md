@@ -4,6 +4,22 @@
 
 完整的提交记录见 [GitHub Releases](https://github.com/JesseHug/flux/releases)。
 
+## 4.0.0
+
+2027-01-01
+
+- **新增 Tsubasa 内核与协议支持**（`AFK-in-RL/tsubasa` / `tsubasa-tun`）：
+  - **多用户热重载与精确计费**：每个 Tsubasa 入站使用独立的 `tsubasa-<id>.toml` 与 `tsubasa-<id>-peers.toml`（默认账号 + 最多 63 个订阅用户），增删用户通过 Unix Socket `POST /v1/reload` 零断流热重载，并通过 `GET /v1/users` 精确统计每用户上下行流量（移除用户时自动结算 `final` 字节）；默认配置 `gateway = true`、`firewall = false`，不与宿主机 `nftables` 或其他服务端口冲突（见 [内核与协议](./guide/kernels.md#tsubasa-内核说明)）
+  - **完整实用字段与网段自动分配**：支持 `UDP` 与 `UDP + Fake-TCP (auto)` 传输、默认混淆（`obfs=tls`）与 QUIC 浏览器伪装（`look=quic` + `look-site` / `sni`）、`max-rate`、`also` 多入口与 TOML 额外参数透传；留空隧道网段自动分配不冲突的 `10.9.<N>.1/24` 并拦截网段重叠
+  - **订阅导出与外部导入**：识别 `yamabiko` 客户端 UA 或 `?format=tsubasa` 输出 `tsubasa://` 明文订阅，Base64 通用订阅与外部节点导入同步支持 `tsubasa://`；Clash / Stash / sing-box / Shadowrocket / Loon / Quantumult X / Surge 自动过滤跳过 Tsubasa 节点（见 [订阅与客户端](./guide/subscription.md)）
+- **服务器月流量保护与自动暂停**：
+  - 支持配置服务器月流量上限与自动暂停保护（`trafficGuard` / `trafficPaused`），超额自动暂停内核与端口复用并记录保护标记；单事务优化节点创建/更新，月度重置不再误恢复手动暂停的转发规则
+- **入站直连出口绑定 IP 与地址变更自动联动**：
+  - Xray 与 sing-box 入站支持按入站指定直连出站源 IP（`sendThrough` / `inet4_bind_address` / `inet6_bind_address`）；节点地址、监听地址或端口变更时自动联动刷新中转目标与相关地址
+- **彻底标准化项目标识为 `JesseHug/flux`**：
+  - 清理历史 `kure29` / `flyx` / `FLYX` 冗余字段与旧镜像标签，保留对历史 `flux_agent` 与 `flvx_kernel` 的兼容迁移
+- **升级**：**需要同步升级节点 `flux-agent` 到 `4.0.0`**（Tsubasa 内核与服务器月流量保护均依赖新版 Agent；升级 Tsubasa 节点前请确认服务器为 Linux 且已开启 `/dev/net/tun` 与 `CAP_NET_ADMIN`）
+
 ## 3.6.15
 
 2026-12-18

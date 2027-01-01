@@ -53,7 +53,7 @@ func (in Inbound) validateSSSubscriptionUsers(kernelType string) error {
 func (in Inbound) SupportsUsers() bool {
 	switch in.Protocol {
 	case ProtocolVLESS, ProtocolVMess, ProtocolTrojan, ProtocolHysteria2, ProtocolTUIC, ProtocolAnyTLS, ProtocolNaive,
-		ProtocolSOCKS, ProtocolHTTP:
+		ProtocolSOCKS, ProtocolHTTP, ProtocolTsubasa:
 		return true
 	case ProtocolShadowsocks:
 		return in.Settings.SSSubscriptionUsers
@@ -79,6 +79,11 @@ func (in Inbound) ForUser(u User) Inbound {
 	case ProtocolNaive, ProtocolSOCKS, ProtocolHTTP:
 		out.Settings.Username = u.Name()
 		out.Settings.Password = u.Password
+	case ProtocolTsubasa:
+		out.Settings.Password = TsubasaUserPassword(in, u)
+		if _, cidrs, err := TsubasaClientIPs(in.Settings.TsubasaTunAddr, u.ID); err == nil {
+			out.tsubasaClientIP = cidrs
+		}
 	case ProtocolShadowsocks:
 		out.Settings.Password = ""
 		if u.canMeterSS() {

@@ -175,6 +175,17 @@ function detailRows(item: InboundApiItem): Array<[string, string]> {
     if (s.mieruMultiplexing) rows.push(["多路复用", s.mieruMultiplexing]);
     if (s.mieruHandshakeMode) rows.push(["握手模式", s.mieruHandshakeMode]);
   }
+  if (item.protocol === "tsubasa") {
+    if (s.tsubasaTunAddr) rows.push(["隧道网段", s.tsubasaTunAddr]);
+    rows.push([
+      "伪装模式",
+      s.tsubasaLook === "quic" ? "QUIC 浏览器伪装" : "默认混淆 (obfs=tls)",
+    ]);
+    if (s.tsubasaLookSite) rows.push(["回落站点", s.tsubasaLookSite]);
+    if (s.tsubasaSni) rows.push(["SNI", s.tsubasaSni]);
+    if (s.tsubasaMaxRate) rows.push(["最大速率", s.tsubasaMaxRate]);
+    if (s.tsubasaAlso) rows.push(["额外入口", s.tsubasaAlso]);
+  }
   if (s.masquerade) rows.push(["伪装网站", s.masquerade]);
   if (s.obfsPassword) rows.push(["Salamander 混淆密码", s.obfsPassword]);
   if (s.portHopping) rows.push(["端口跳跃", `${s.portHopping}（UDP）`]);
@@ -1176,7 +1187,8 @@ export default function InboundPage() {
                     onPress: () => setRelaying(sheetItem),
                   },
                   ...(sheetItem.kernelType === "snell" ||
-                  sheetItem.kernelType === "mieru"
+                  sheetItem.kernelType === "mieru" ||
+                  sheetItem.kernelType === "tsubasa"
                     ? []
                     : [
                         {

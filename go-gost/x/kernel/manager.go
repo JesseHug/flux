@@ -45,13 +45,14 @@ type Manager struct {
 	// lastNftErr is the last nftables sync failure logged (guarded by mu).
 	lastNftErr string
 
-	statsDrainMu  sync.Mutex
-	statsQuerier  StatsQuerier
-	statsEpoch    string
-	statsTotals   map[userCounterKey]int64
-	statsStarted  bool
-	statsStop     chan struct{}
-	statsStopOnce sync.Once
+	statsDrainMu      sync.Mutex
+	statsQuerier      StatsQuerier
+	statsEpoch        string
+	statsTotals       map[userCounterKey]int64
+	tsubasaWatermarks map[string]tsubasaWatermark
+	statsStarted      bool
+	statsStop         chan struct{}
+	statsStopOnce     sync.Once
 }
 
 // SetLiteMode switches the manager between normal and NAT/low-memory lite mode:
@@ -90,14 +91,15 @@ func Default() *Manager {
 
 func NewManager(baseDir string) *Manager {
 	m := &Manager{
-		baseDir:     baseDir,
-		instances:   make(map[string]*instance),
-		nft:         newNftCounters(baseDir),
-		onlineIPs:   newOnlineIPTracker(),
-		mux:         newSNIMux(),
-		statsEpoch:  newEpoch(),
-		statsTotals: make(map[userCounterKey]int64),
-		statsStop:   make(chan struct{}),
+		baseDir:           baseDir,
+		instances:         make(map[string]*instance),
+		nft:               newNftCounters(baseDir),
+		onlineIPs:         newOnlineIPTracker(),
+		mux:               newSNIMux(),
+		statsEpoch:        newEpoch(),
+		statsTotals:       make(map[userCounterKey]int64),
+		tsubasaWatermarks: make(map[string]tsubasaWatermark),
+		statsStop:         make(chan struct{}),
 	}
 	m.loadStatsState()
 	return m
@@ -381,6 +383,20 @@ func (m *Manager) Apply(req ApplyRequest) (State, error) {
 	m.mu.Unlock()
 
 	enabled := req.Enabled && !m.trafficPaused
+	if enabled && req.Type == "tsubasa" {
+		if err := checkTsubasaHost(); err != nil {
+			m.setErr(inst, err)
+			return m.state(req.Type, false), err
+		}
+	}
+	if enabled && changed && running && req.Type == "tsubasa" {
+		if reloaded, err := m.tryTsubasaHotReload(inst, req, runDir, mainBin); reloaded {
+			m.startStatsCollector()
+			return m.state(req.Type, false), nil
+		} else if err != nil {
+			inst.logs.add("[flux] " + err.Error() + "，回退为重启进程")
+		}
+	}
 	if !enabled || changed || !running {
 		m.stopProcesses(inst)
 	}
@@ -699,7 +715,7 @@ func (m *Manager) state(kernelType string, withLogs bool) State {
 // Status reports every kernel plus the nft traffic counters. logsFor selects
 // one kernel whose recent output is included.
 func (m *Manager) Status(logsFor string) Status {
-	if !m.IsLiteMode() && m.hasStatsQuerier() {
+	if !m.IsLiteMode() && (m.hasStatsQuerier() || m.hasTsubasaStats()) {
 		m.drainAllStats()
 	}
 	m.mu.Lock()
@@ -723,6 +739,8 @@ func (m *Manager) Status(logsFor string) Status {
 	}
 	if !m.IsLiteMode() && m.hasStatsQuerier() {
 		out.StatsCapable = true
+	}
+	if !m.IsLiteMode() && (m.hasStatsQuerier() || m.hasTsubasaStats()) {
 		out.StatsEpoch, out.StatsUsers = m.snapshotStatsUsers()
 	}
 	if m.IsLiteMode() {

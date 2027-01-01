@@ -70,5 +70,11 @@ export const SUB_CLIENTS: SubClient[] = [
     format: "format=clash&node_only=1",
     importURL: null,
   },
+  {
+    key: "tsubasa",
+    label: "yamabiko (Tsubasa)",
+    format: "tsubasa",
+    importURL: null,
+  },
   { key: "base64", label: "通用", format: "base64", importURL: null },
 ];

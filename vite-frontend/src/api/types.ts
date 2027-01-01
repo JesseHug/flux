@@ -769,6 +769,13 @@ export interface InboundSettings {
   mtu?: number;
   mieruMultiplexing?: string;
   mieruHandshakeMode?: string;
+  tsubasaTunAddr?: string;
+  tsubasaLook?: string;
+  tsubasaLookSite?: string;
+  tsubasaSni?: string;
+  tsubasaMaxRate?: string;
+  tsubasaAlso?: string;
+  tsubasaExtra?: string;
 }
 
 export interface InboundTransport {

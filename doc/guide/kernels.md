@@ -1,6 +1,6 @@
 # 内核与协议
 
-内核是服务器上真正跑代理协议的程序。面板支持四种内核，一台服务器可以同时装多个，每个入站属于其中一个内核。
+内核是服务器上真正跑代理协议的程序。面板支持五种内核，一台服务器可以同时装多个，每个入站属于其中一个内核。
 
 ## 安装内核
 
@@ -12,6 +12,7 @@
 | sing-box | 默认最新版，可指定 | GitHub Release，用 Release 资产的 SHA256 校验 |
 | Snell | 5.0.1（默认）/ 6.0.0（测试版）/ 4.1.1 | 只从官方 `dl.nssurge.com` 下载，使用内置的校验值；6.0.0 没有 armv7 版本 |
 | Mieru | 默认最新版，可指定 | GitHub Release（`enfein/mieru` / `mita`），使用 Release 官方校验文件校验 |
+| Tsubasa | 默认最新版，可指定 | GitHub Release（`AFK-in-RL/tsubasa` / `tsubasa-tun`），使用 Release 资产 SHA256 校验（需 Agent `4.0.0+`） |
 
 内核按服务器分组显示。点击内核可以启停、重启、查看日志、更换版本或卸载；服务器重启后内核会自动恢复运行。国内服务器下载慢见 [安装服务器 - 国内服务器安装慢](./agent.md#国内服务器安装慢)。
 
@@ -26,43 +27,54 @@
 | 自动申请证书（ACME）、NaïveProxy、AnyTLS、ShadowTLS | sing-box |
 | 给 Surge 用 Snell | sing-box 内置 Snell，或 Snell 内核，区别见 [Snell 用哪个内核](#snell-用哪个内核) |
 | 轻量私有 TCP/UDP 加密复用、无需域名与证书 | **Mieru**（`mita` 内核，支持 Mihomo / Stash / `mierus://`） |
+| 弱网/丢包/限速 UDP 环境下 FEC 纠错 VPN 隧道 | **Tsubasa**（`tsubasa-tun` 内核，支持多用户热重载与 `yamabiko` 客户端） |
 
 ## 协议支持
 
-| 协议 | Xray | sing-box | Snell 内核 | Mieru 内核 |
-|------|:----:|:--------:|:----------:|:----------:|
-| VLESS（TCP / WS / gRPC，Reality / TLS） | ✓ | ✓ | | |
-| VLESS + XHTTP | ✓ | | | |
-| VLESS Encryption | ✓ | | | |
-| VMess（TCP / WS / gRPC） | ✓ | ✓ | | |
-| Trojan（TCP / WS / gRPC） | ✓ | ✓ | | |
-| Shadowsocks / SS2022 | ✓ | ✓ | | |
-| SS2022 + ShadowTLS | | ✓ | | |
-| Hysteria2（可选端口跳跃 / Salamander 混淆） | | ✓ | | |
-| TUIC v5 | | ✓ | | |
-| AnyTLS | | ✓ | | |
-| NaïveProxy | | ✓ | | |
-| Snell / Snell + ShadowTLS | | ✓（1.14+） | ✓ | |
-| Mieru（TCP / UDP） | | | | ✓ |
-| WireGuard | ✓ | ✓ | | |
-| SOCKS5 / HTTP 代理 | ✓ | ✓ | | |
+| 协议 | Xray | sing-box | Snell 内核 | Mieru 内核 | Tsubasa 内核 |
+|------|:----:|:--------:|:----------:|:----------:|:------------:|
+| VLESS（TCP / WS / gRPC，Reality / TLS） | ✓ | ✓ | | | |
+| VLESS + XHTTP | ✓ | | | | |
+| VLESS Encryption | ✓ | | | | |
+| VMess（TCP / WS / gRPC） | ✓ | ✓ | | | |
+| Trojan（TCP / WS / gRPC） | ✓ | ✓ | | | |
+| Shadowsocks / SS2022 | ✓ | ✓ | | | |
+| SS2022 + ShadowTLS | | ✓ | | | |
+| Hysteria2（可选端口跳跃 / Salamander 混淆） | | ✓ | | | |
+| TUIC v5 | | ✓ | | | |
+| AnyTLS | | ✓ | | | |
+| NaïveProxy | | ✓ | | | |
+| Snell / Snell + ShadowTLS | | ✓（1.14+） | ✓ | | |
+| Mieru（TCP / UDP） | | | | ✓ | |
+| Tsubasa（UDP / auto Fake-TCP） | | | | | ✓ |
+| WireGuard | ✓ | ✓ | | | |
+| SOCKS5 / HTTP 代理 | ✓ | ✓ | | | |
 
 ## 功能差异
 
-| 功能 | Xray | sing-box | Snell 内核 | Mieru 内核 |
-|------|:----:|:--------:|:----------:|:----------:|
-| 自签证书 / 证书文件 / PEM 原文 | ✓ | ✓ | — | — |
-| 自动申请证书（ACME） | | ✓（1.14+） | — | — |
-| 获取真实客户端 IP（PROXY protocol） | ✓ | | | |
-| [分流与链式出站](./routing.md) | ✓ | ✓ | | |
-| DNS 双栈出站策略 | ✓ | ✓ | | ✓ |
-| 作为别的入站的出站节点 | ✓ | ✓ | | |
-| 订阅用户单独凭据 | ✓ | ✓ | | |
-| 入站流量统计（nftables） | ✓ | ✓ | ✓ | |
+| 功能 | Xray | sing-box | Snell 内核 | Mieru 内核 | Tsubasa 内核 |
+|------|:----:|:--------:|:----------:|:----------:|:------------:|
+| 自签证书 / 证书文件 / PEM 原文 | ✓ | ✓ | — | — | — |
+| 自动申请证书（ACME） | | ✓（1.14+） | — | — | — |
+| 获取真实客户端 IP（PROXY protocol） | ✓ | | | | |
+| [分流与链式出站](./routing.md) | ✓ | ✓ | | | |
+| DNS 双栈出站策略 | ✓ | ✓ | | ✓ | |
+| 作为别的入站的出站节点 | ✓ | ✓ | | | |
+| 订阅用户单独凭据 | ✓ | ✓ | | | ✓（最多 63 个订阅用户） |
+| 入站流量统计（nftables / Unix Socket） | ✓ | ✓ | ✓ | | ✓（Unix Socket） |
 
 - Xray 作出站时只能连接 VLESS / VMess / Trojan / Shadowsocks（不含插件和 ShadowTLS）/ SOCKS5 / HTTP 节点；要连 Hysteria2、TUIC、AnyTLS 等请用 sing-box；Xray 与 sing-box 均不支持把 Mieru 节点选作链式出站
 - 订阅用户单独凭据只对支持的协议有效：Shadowsocks 在 Xray 上可按订阅开启独立密码，在 sing-box 上与 Snell、Mieru、WireGuard 一样共用凭据，见 [凭据、到期与流量](./subscription-users.md)
 - 用到 1.14 功能（ACME、内置 Snell、经 Snell 节点出站）的 sing-box 不能换回 1.14 以前的版本，面板会拒绝
+
+## Tsubasa 内核说明
+
+Tsubasa（[`AFK-in-RL/tsubasa`](https://github.com/AFK-in-RL/tsubasa)）是面向丢包、高延迟和限速 UDP 网络的 FEC 纠错 VPN 隧道内核，配套客户端为 `yamabiko`。
+
+- **运行环境要求**：Linux `amd64` / `arm64`，需要 `root` / `CAP_NET_ADMIN` 权限与 `/dev/net/tun` 设备，不支持轻量模式（`lite`）和未开启 TUN 的无特权容器；安装与下发需要节点 Agent **`4.0.0` 或更新**。
+- **防火墙与 NAT**：面板始终以 `gateway = true`、`firewall = false` 启动 `tsubasa-tun`，避免其接管宿主机全部空闲 UDP 端口并与面板 `nftables` 规则冲突。
+- **多用户与计费**：每个入站生成独立的 `tsubasa-<id>.toml` 与 `tsubasa-<id>-peers.toml`（含 `[default]` 默认账号与最多 63 个订阅用户，共 64 个 peer）。增删订阅用户时，Agent 通过 Unix Socket `POST /v1/reload` 零断流热重载，并通过 `GET /v1/users` 精确统计每用户的上下行流量。
+- **客户端与订阅**：支持 `UDP` 与 `UDP + Fake-TCP (auto)` 传输、默认混淆（`obfs=tls`）或 QUIC 浏览器伪装（`look=quic`）。使用 `yamabiko` UA 拉取订阅或指定 `?format=tsubasa` 会导出 `tsubasa://` 明文列表；Base64 通用订阅与外部导入也支持 `tsubasa://`，而 Clash / Stash / sing-box / Shadowrocket / Loon / Quantumult X / Surge 会自动过滤跳过。
 
 ## Snell 用哪个内核
 

@@ -414,7 +414,8 @@ func (h *Handler) kernelInstall(w http.ResponseWriter, r *http.Request) {
 		response.WriteJSON(w, response.ErrDefault("请求参数错误"))
 		return
 	}
-	if _, err := h.kernelNodeEligible(req.NodeID); err != nil {
+	node, err := h.kernelNodeEligible(req.NodeID)
+	if err != nil {
 		response.WriteJSON(w, response.ErrDefault(err.Error()))
 		return
 	}
@@ -422,6 +423,12 @@ func (h *Handler) kernelInstall(w http.ResponseWriter, r *http.Request) {
 	if !ok || !info.Implemented || info.Relay {
 		response.WriteJSON(w, response.ErrDefault("暂不支持该内核"))
 		return
+	}
+	if info.Type == kernel.TypeTsubasa {
+		if err := validateTsubasaNode(node); err != nil {
+			response.WriteJSON(w, response.ErrDefault(err.Error()))
+			return
+		}
 	}
 	version := normalizeKernelVersion(req.Version)
 	if version == "" {
@@ -1213,9 +1220,36 @@ func (h *Handler) saveManagedInbound(w http.ResponseWriter, row model.NodeInboun
 	if cdn != nil && cdn.Enabled && in.Security.Type == kernel.SecurityTLS && strings.TrimSpace(in.Security.SNI) == "" && strings.TrimSpace(cdn.Domain) != "" {
 		in.Security.SNI = strings.TrimSpace(cdn.Domain)
 	}
+	if in.Protocol == kernel.ProtocolTsubasa && strings.TrimSpace(in.Settings.TsubasaTunAddr) == "" {
+		if existingRows, lerr := h.repo.ListNodeInboundsByKernel(k.ID); lerr == nil {
+			var used []string
+			for _, er := range existingRows {
+				if er.ID == row.ID {
+					continue
+				}
+				if ein, err := inboundFromModel(er); err == nil && ein.Settings.TsubasaTunAddr != "" {
+					used = append(used, ein.Settings.TsubasaTunAddr)
+				}
+			}
+			in.Settings.TsubasaTunAddr = kernel.NextTsubasaTunAddr(used)
+		}
+	}
 	if err := kernel.Normalize(k.KernelType, &in); err != nil {
 		response.WriteJSON(w, response.ErrDefault(err.Error()))
 		return
+	}
+	if in.Protocol == kernel.ProtocolTsubasa && row.Enabled == 1 {
+		if existingRows, lerr := h.repo.ListNodeInboundsByKernel(k.ID); lerr == nil {
+			for _, er := range existingRows {
+				if er.ID == row.ID || er.Enabled != 1 {
+					continue
+				}
+				if ein, err := inboundFromModel(er); err == nil && ein.Settings.TsubasaTunAddr != "" && kernel.TsubasaSubnetsOverlap(in.Settings.TsubasaTunAddr, ein.Settings.TsubasaTunAddr) {
+					response.WriteJSON(w, response.ErrDefault(fmt.Sprintf("Tsubasa 隧道网段 %s 与入站「%s」（%s）冲突", in.Settings.TsubasaTunAddr, er.Name, ein.Settings.TsubasaTunAddr)))
+					return
+				}
+			}
+		}
 	}
 	if in.Security.Type == kernel.SecurityReality && in.Security.RealityNoSteal {
 		autoFallback := (!update && (requestedFallbackPort <= 0 || h.realityFallbackPortBusy(row.NodeID, row.ID, in.Security.RealityFallbackPort, in.Port, in.Settings.BackendPort))) ||
@@ -2807,6 +2841,13 @@ func (h *Handler) applyKernelWith(kernelID int64, install bool, realmOverride ma
 	if k == nil {
 		return errors.New("内核不存在")
 	}
+	if k.KernelType == kernel.TypeTsubasa {
+		if node, _ := h.repo.GetNodeByID(k.NodeID); node != nil {
+			if err := validateTsubasaNode(node); err != nil {
+				return err
+			}
+		}
+	}
 	needsDownload := kernelNeedsBinaryDownload(k, install)
 	payload, hash, err := h.buildKernelApplyPayloadWithOptions(k, realmOverride, nil, needsDownload)
 	now := time.Now().UnixMilli()
@@ -3143,4 +3184,27 @@ func meteredSSAllowed(node *model.Node, kernelType string) bool {
 	}
 	return strings.TrimSpace(node.NftError) == "" ||
 		(kernelType == kernel.TypeXray && node.StatsCapable == 1 && !isLiteForwardMode(node.ForwardMode))
+}
+
+var minTsubasaAgent = [3]int{4, 0, 0}
+
+func validateTsubasaNode(node *model.Node) error {
+	if node == nil {
+		return nil
+	}
+	if isLiteForwardMode(node.ForwardMode) {
+		return errors.New("轻量模式服务器不支持 Tsubasa 内核")
+	}
+	if node.Version.Valid {
+		fields := strings.Fields(node.Version.String)
+		ver := node.Version.String
+		if len(fields) > 0 {
+			ver = fields[0]
+		}
+		if versionBelow(ver, minTsubasaAgent[0], minTsubasaAgent[1], minTsubasaAgent[2]) {
+			return fmt.Errorf("Tsubasa 内核需要服务器 agent %d.%d.%d 或更新，这台服务器是 %s，请先升级 agent",
+				minTsubasaAgent[0], minTsubasaAgent[1], minTsubasaAgent[2], node.Version.String)
+		}
+	}
+	return nil
 }

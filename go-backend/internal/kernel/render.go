@@ -96,7 +96,7 @@ func RenderWith(kernelType string, inbounds []Inbound, opts RenderOptions) (Rend
 		if err := in.validateSSSubscriptionUsers(kernelType); err != nil {
 			return Rendered{}, fmt.Errorf("入站 %d: %w", in.ID, err)
 		}
-		if opts.NoUserMarks || useXrayStats {
+		if opts.NoUserMarks || useXrayStats || kernelType == TypeTsubasa {
 			in.noUserMarks = true
 		}
 		if in.Settings.SSSubscriptionUsers {
@@ -142,6 +142,12 @@ func RenderWith(kernelType string, inbounds []Inbound, opts RenderOptions) (Rend
 		out = r
 	case TypeMieru:
 		r, err := renderMieru(sorted)
+		if err != nil {
+			return Rendered{}, err
+		}
+		out = r
+	case TypeTsubasa:
+		r, err := renderTsubasa(sorted)
 		if err != nil {
 			return Rendered{}, err
 		}

@@ -54,6 +54,15 @@ type Settings struct {
 	// Mieru client-side preferences carried in share links & Clash configs.
 	MieruMultiplexing  string `json:"mieruMultiplexing,omitempty"`
 	MieruHandshakeMode string `json:"mieruHandshakeMode,omitempty"`
+
+	// Tsubasa VPN/tunnel server settings (tsubasa-tun + yamabiko).
+	TsubasaTunAddr  string `json:"tsubasaTunAddr,omitempty"`
+	TsubasaLook     string `json:"tsubasaLook,omitempty"`     // "" (obfs=tls) or "quic"
+	TsubasaLookSite string `json:"tsubasaLookSite,omitempty"` // optional host:port fallback site
+	TsubasaSNI      string `json:"tsubasaSni,omitempty"`      // optional SNI for client link
+	TsubasaMaxRate  string `json:"tsubasaMaxRate,omitempty"`  // e.g. "100M"
+	TsubasaAlso     string `json:"tsubasaAlso,omitempty"`     // extra IP or IP:port, comma-separated
+	TsubasaExtra    string `json:"tsubasaExtra,omitempty"`    // pass-through TOML key=value lines
 }
 
 // HopRange returns the port-hopping range, or 0, 0 when disabled.
@@ -170,6 +179,9 @@ type Inbound struct {
 	// noUserMarks is set by RenderWith (RenderOptions.NoUserMarks): no
 	// per-user marked outbounds for this inbound.
 	noUserMarks bool
+	// tsubasaClientIP overrides the derived client tunnel CIDR when ShareURI
+	// renders a link for a specific subscription user.
+	tsubasaClientIP string
 }
 
 func (in Inbound) Tag() string {
@@ -213,6 +225,11 @@ func (in Inbound) Network() string {
 			return "udp"
 		}
 		return "tcp"
+	case ProtocolTsubasa:
+		if in.Transport.Type == TransportAuto {
+			return "tcp,udp"
+		}
+		return "udp"
 	}
 	return "tcp"
 }
@@ -248,6 +265,8 @@ const (
 	defaultXHTTPMode           = "auto"
 	DefaultWireGuardPeer       = "10.66.66.2"
 	DefaultWireGuardMTU        = 1420
+	DefaultTsubasaTunAddr      = "10.9.0.1/24"
+	TsubasaMaxPeers            = 64
 	DefaultMieruMTU            = 1400
 	MieruMuxOff                = "MULTIPLEXING_OFF"
 	MieruMuxLow                = "MULTIPLEXING_LOW"
@@ -441,6 +460,10 @@ func normalizeSettings(in *Inbound) error {
 	if in.Protocol != ProtocolMieru {
 		s.MieruMultiplexing, s.MieruHandshakeMode = "", ""
 	}
+	if in.Protocol != ProtocolTsubasa {
+		s.TsubasaTunAddr, s.TsubasaLook, s.TsubasaLookSite = "", "", ""
+		s.TsubasaSNI, s.TsubasaMaxRate, s.TsubasaAlso, s.TsubasaExtra = "", "", "", ""
+	}
 	s.Encryption = ""
 
 	switch in.Protocol {
@@ -551,6 +574,11 @@ func normalizeSettings(in *Inbound) error {
 	case ProtocolMieru:
 		s.UUID, s.Method, s.Flow = "", "", ""
 		if err := normalizeMieru(s); err != nil {
+			return err
+		}
+	case ProtocolTsubasa:
+		s.UUID, s.Method, s.Flow = "", "", ""
+		if err := normalizeTsubasa(s); err != nil {
 			return err
 		}
 	case ProtocolSnell:

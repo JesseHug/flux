@@ -192,6 +192,32 @@ func proxyURI(e Endpoint) (string, bool) {
 		q.Set("protocol", tr)
 		u.RawQuery = q.Encode()
 		return u.String(), true
+	case "tsubasa":
+		u := url.URL{
+			Scheme:   "tsubasa",
+			Host:     hp,
+			Fragment: e.Name,
+		}
+		if pw := p.str("password"); pw != "" {
+			u.User = url.User(pw)
+		}
+		q := url.Values{}
+		if tr := p.str("transport"); tr != "" && tr != "udp" {
+			q.Set("transport", tr)
+		}
+		if look := p.str("look"); look != "" {
+			q.Set("look", look)
+			setIf(q, "hello", p.str("hello"))
+			setIf(q, "sni", p.str("sni"))
+		} else if obfs := p.str("obfs"); obfs != "" {
+			q.Set("obfs", obfs)
+		}
+		setIf(q, "ip", p.str("ip"))
+		setIf(q, "also", p.str("also"))
+		setIf(q, "ports", p.str("ports"))
+		setIf(q, "via", p.str("via"))
+		u.RawQuery = q.Encode()
+		return u.String(), true
 	}
 	// Snell and HTTP proxies have no common share link.
 	return "", false
@@ -299,6 +325,9 @@ func ssPluginString(p Proxy) string {
 
 func proxyClash(e Endpoint) (yamlNode, bool) {
 	p := e.Proxy.forEndpoint(e)
+	if p.Type() == "tsubasa" {
+		return nil, false
+	}
 	if p.network() == "xhttp" && p.Type() != "vless" {
 		// Mihomo only implements XHTTP transport on VLESS.
 		return nil, false

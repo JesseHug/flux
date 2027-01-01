@@ -16,6 +16,7 @@ export const PROTOCOL_LABELS: Record<string, string> = {
   anytls: "AnyTLS",
   snell: "Snell",
   mieru: "Mieru",
+  tsubasa: "Tsubasa",
   naive: "NaïveProxy",
   socks: "SOCKS5",
   http: "HTTP",
@@ -27,6 +28,12 @@ export const KERNEL_LABELS: Record<string, string> = {
   singbox: "sing-box",
   snell: "Snell",
   mieru: "Mieru",
+  tsubasa: "Tsubasa",
+};
+
+export const TSUBASA_LOOK_LABELS: Record<string, string> = {
+  "": "默认混淆 (obfs=tls)",
+  quic: "QUIC 浏览器伪装 (look=quic)",
 };
 
 export const MIERU_MUX_LABELS: Record<string, string> = {
@@ -48,6 +55,7 @@ export const TRANSPORT_LABELS: Record<string, string> = {
   xhttp: "XHTTP",
   quic: "QUIC",
   udp: "UDP",
+  auto: "UDP + Fake-TCP (auto)",
 };
 
 export const SECURITY_LABELS: Record<string, string> = {
@@ -218,6 +226,13 @@ export interface InboundForm {
   mieruMtu: string;
   mieruMultiplexing: string;
   mieruHandshakeMode: string;
+  tsubasaTunAddr: string;
+  tsubasaLook: string;
+  tsubasaLookSite: string;
+  tsubasaSni: string;
+  tsubasaMaxRate: string;
+  tsubasaAlso: string;
+  tsubasaExtra: string;
   transportType: string;
   path: string;
   host: string;
@@ -511,6 +526,24 @@ export const PRESETS: Preset[] = [
     transport: "udp",
     security: "none",
   },
+  {
+    key: "tsubasa-udp",
+    label: "Tsubasa (UDP)",
+    description: "FEC 纠错弱网 VPN 隧道，支持多用户热重载与 yamabiko 客户端",
+    kernel: "tsubasa",
+    protocol: "tsubasa",
+    transport: "udp",
+    security: "none",
+  },
+  {
+    key: "tsubasa-auto",
+    label: "Tsubasa (auto)",
+    description: "UDP + Fake-TCP 自动切换，应对封锁或限速 UDP 的网络环境",
+    kernel: "tsubasa",
+    protocol: "tsubasa",
+    transport: "auto",
+    security: "none",
+  },
 ];
 
 /** Presets the given kernel can serve with its exact transport + security. */
@@ -562,6 +595,13 @@ export function emptyForm(
     mieruMtu: "",
     mieruMultiplexing: "MULTIPLEXING_LOW",
     mieruHandshakeMode: "HANDSHAKE_STANDARD",
+    tsubasaTunAddr: "",
+    tsubasaLook: "",
+    tsubasaLookSite: "",
+    tsubasaSni: "",
+    tsubasaMaxRate: "",
+    tsubasaAlso: "",
+    tsubasaExtra: "",
     transportType: "tcp",
     path: "",
     host: "",
@@ -716,6 +756,13 @@ export function formFromItem(item: InboundApiItem): InboundForm {
     mieruMultiplexing: item.settings.mieruMultiplexing || "MULTIPLEXING_LOW",
     mieruHandshakeMode:
       item.settings.mieruHandshakeMode || "HANDSHAKE_STANDARD",
+    tsubasaTunAddr: item.settings.tsubasaTunAddr ?? "",
+    tsubasaLook: item.settings.tsubasaLook ?? "",
+    tsubasaLookSite: item.settings.tsubasaLookSite ?? "",
+    tsubasaSni: item.settings.tsubasaSni ?? "",
+    tsubasaMaxRate: item.settings.tsubasaMaxRate ?? "",
+    tsubasaAlso: item.settings.tsubasaAlso ?? "",
+    tsubasaExtra: item.settings.tsubasaExtra ?? "",
     transportType: item.transport.type || "tcp",
     path: item.transport.path ?? "",
     host: item.transport.host ?? "",
@@ -818,6 +865,7 @@ export const passwordProtocols = [
   "anytls",
   "snell",
   "mieru",
+  "tsubasa",
   "naive",
   "socks",
   "http",
@@ -943,6 +991,32 @@ export function toPayload(form: InboundForm): InboundMutationPayload {
       mieruHandshakeMode:
         form.protocol === "mieru"
           ? form.mieruHandshakeMode || undefined
+          : undefined,
+      tsubasaTunAddr:
+        form.protocol === "tsubasa"
+          ? form.tsubasaTunAddr.trim() || undefined
+          : undefined,
+      tsubasaLook:
+        form.protocol === "tsubasa" ? form.tsubasaLook || undefined : undefined,
+      tsubasaLookSite:
+        form.protocol === "tsubasa" && form.tsubasaLook === "quic"
+          ? form.tsubasaLookSite.trim() || undefined
+          : undefined,
+      tsubasaSni:
+        form.protocol === "tsubasa" && form.tsubasaLook === "quic"
+          ? form.tsubasaSni.trim() || undefined
+          : undefined,
+      tsubasaMaxRate:
+        form.protocol === "tsubasa"
+          ? form.tsubasaMaxRate.trim() || undefined
+          : undefined,
+      tsubasaAlso:
+        form.protocol === "tsubasa"
+          ? form.tsubasaAlso.trim() || undefined
+          : undefined,
+      tsubasaExtra:
+        form.protocol === "tsubasa"
+          ? form.tsubasaExtra.trim() || undefined
           : undefined,
     },
     transport: {

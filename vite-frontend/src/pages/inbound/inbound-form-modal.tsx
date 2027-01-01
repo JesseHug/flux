@@ -20,6 +20,7 @@ import {
   PROTOCOL_LABELS,
   SECURITY_LABELS,
   TRANSPORT_LABELS,
+  TSUBASA_LOOK_LABELS,
   type InboundForm,
   applyPreset,
   extractCustomEntryPorts,
@@ -576,7 +577,7 @@ export function InboundFormModal({
         return `该服务器无法使用 Cloudflare 回源白名单：${selectedNode.nftError}`;
       }
     }
-    if (form.extra.trim()) {
+    if (form.protocol !== "tsubasa" && form.extra.trim()) {
       try {
         const parsed = JSON.parse(form.extra);
 
@@ -1678,6 +1679,103 @@ export function InboundFormModal({
                         </p>
                       </div>
                     )}
+                    {form.protocol === "tsubasa" && (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <Input
+                            description="IPv4 /24 必填，可选逗号加 IPv6 CIDR；留空自动分配不冲突网段"
+                            label="隧道网段 (tun-addr)"
+                            placeholder="10.9.0.1/24 或 10.9.0.1/24,fd09::1/64"
+                            value={form.tsubasaTunAddr}
+                            variant="bordered"
+                            onChange={(e) =>
+                              set("tsubasaTunAddr", e.target.value)
+                            }
+                          />
+                          <Select
+                            description="QUIC 伪装需要客户端与服务端配合，无需域名证书"
+                            label="伪装模式"
+                            selectedKeys={[form.tsubasaLook || ""]}
+                            onSelectionChange={(keys) =>
+                              set(
+                                "tsubasaLook",
+                                String(Array.from(keys)[0] ?? ""),
+                              )
+                            }
+                          >
+                            {Object.entries(TSUBASA_LOOK_LABELS).map(
+                              ([k, label]) => (
+                                <SelectItem key={k} textValue={label}>
+                                  {label}
+                                </SelectItem>
+                              ),
+                            )}
+                          </Select>
+                        </div>
+                        {form.tsubasaLook === "quic" && (
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <Input
+                              description="外部探测连接该端口时的回落站点（host:port，可选）"
+                              label="伪装回落站点"
+                              placeholder="www.example.org:443"
+                              value={form.tsubasaLookSite}
+                              variant="bordered"
+                              onChange={(e) =>
+                                set("tsubasaLookSite", e.target.value)
+                              }
+                            />
+                            <Input
+                              description="写入 tsubasa:// 链接的 SNI（留空默认取伪装站点域名）"
+                              label="客户端 SNI"
+                              placeholder="可选"
+                              value={form.tsubasaSni}
+                              variant="bordered"
+                              onChange={(e) =>
+                                set("tsubasaSni", e.target.value)
+                              }
+                            />
+                          </div>
+                        )}
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <Input
+                            description="如 100M、500K、1G，留空由 Tsubasa 自动探测"
+                            label="最大速率 (max-rate)"
+                            placeholder="可选，如 100M"
+                            value={form.tsubasaMaxRate}
+                            variant="bordered"
+                            onChange={(e) =>
+                              set("tsubasaMaxRate", e.target.value)
+                            }
+                          />
+                          <Input
+                            description="额外的直连/转发 IP 或 IP:端口（逗号分隔）"
+                            label="额外入口 (also)"
+                            placeholder="可选，如 2001:db8::1,198.51.100.2:8443"
+                            value={form.tsubasaAlso}
+                            variant="bordered"
+                            onChange={(e) => set("tsubasaAlso", e.target.value)}
+                          />
+                        </div>
+                        <Textarea
+                          description="透传到 exit.toml 的额外键值（每行 key = value，受管字段不可覆盖）"
+                          label="高级配置 (TOML)"
+                          minRows={2}
+                          placeholder={'idle = "5m"\nconn-window = "128M"'}
+                          value={form.tsubasaExtra}
+                          variant="bordered"
+                          onChange={(e) => set("tsubasaExtra", e.target.value)}
+                        />
+                        <p className="text-xs text-default-500">
+                          需要 Linux 服务器拥有 root / CAP_NET_ADMIN 权限与
+                          /dev/net/tun
+                          设备（不支持轻量模式与无特权容器）；最多支持 63
+                          个订阅用户（含默认账号共 64 个），通过 Unix Socket
+                          实现零断流热重载与精确用户流量计费。订阅通过 yamabiko
+                          客户端或 ?format=tsubasa
+                          导出，其他代理客户端会自动跳过。
+                        </p>
+                      </div>
+                    )}
                     {form.protocol === "hysteria2" && (
                       <Input
                         description="非客户端访问时返回此网站内容，留空不伪装"
@@ -2213,15 +2311,17 @@ export function InboundFormModal({
                         variant="bordered"
                         onChange={(e) => set("remark", e.target.value)}
                       />
-                      <Textarea
-                        description="内核原生字段，深度合并到该入站配置中（例如 sniffing、sockopt）"
-                        label="高级配置 (JSON)"
-                        minRows={3}
-                        placeholder='{"streamSettings":{"sockopt":{"tcpFastOpen":true}}}'
-                        value={form.extra}
-                        variant="bordered"
-                        onChange={(e) => set("extra", e.target.value)}
-                      />
+                      {form.protocol !== "tsubasa" && (
+                        <Textarea
+                          description="内核原生字段，深度合并到该入站配置中（例如 sniffing、sockopt）"
+                          label="高级配置 (JSON)"
+                          minRows={3}
+                          placeholder='{"streamSettings":{"sockopt":{"tcpFastOpen":true}}}'
+                          value={form.extra}
+                          variant="bordered"
+                          onChange={(e) => set("extra", e.target.value)}
+                        />
+                      )}
                     </div>
                   </div>
                 )}

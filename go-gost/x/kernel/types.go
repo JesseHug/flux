@@ -161,6 +161,7 @@ var adapters = map[string]adapter{
 	"singbox": {versionArgs: []string{"version"}},
 	"snell":   {versionArgs: []string{"-v"}},
 	"mieru":   {versionArgs: []string{"version"}},
+	"tsubasa": {versionArgs: []string{"-version"}},
 	// realm runs the forwards of realm-engine tunnels.
 	"realm": {versionArgs: []string{"-v"}, fixFile: realmFixFile},
 }

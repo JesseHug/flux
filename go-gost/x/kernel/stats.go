@@ -120,7 +120,11 @@ func ParseXrayUserStat(name string) (id int64, dir string, ok bool) {
 
 func (m *Manager) startStatsCollector() {
 	m.mu.Lock()
-	if m.liteMode || m.statsQuerier == nil || m.statsStarted {
+	hasTsubasa := false
+	if inst := m.instances["tsubasa"]; inst != nil && inst.req.Enabled {
+		hasTsubasa = true
+	}
+	if m.liteMode || (m.statsQuerier == nil && !hasTsubasa) || m.statsStarted {
 		m.mu.Unlock()
 		return
 	}
@@ -147,21 +151,34 @@ func (m *Manager) drainAllStats() {
 	fn := m.statsQuerier
 	lite := m.liteMode
 	var addrs []string
+	var tsubasaInst *instance
 	for _, inst := range m.instances {
 		if inst.statsAddr != "" && len(inst.procs) > 0 {
 			addrs = append(addrs, inst.statsAddr)
 		}
+		if inst.req.Type == "tsubasa" && len(inst.procs) > 0 {
+			tsubasaInst = inst
+		}
 	}
 	m.mu.Unlock()
-	if lite || fn == nil {
+	if lite {
 		return
 	}
-	for _, addr := range addrs {
-		m.drainStatsAddr(fn, addr)
+	if fn != nil {
+		for _, addr := range addrs {
+			m.drainStatsAddr(fn, addr)
+		}
+	}
+	if tsubasaInst != nil {
+		m.drainTsubasaStats(tsubasaInst)
 	}
 }
 
 func (m *Manager) drainInstanceStats(inst *instance) {
+	if inst != nil && inst.req.Type == "tsubasa" {
+		m.drainTsubasaStats(inst)
+		return
+	}
 	m.mu.Lock()
 	fn := m.statsQuerier
 	lite := m.liteMode
