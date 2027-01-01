@@ -13,6 +13,13 @@ export interface NodeApiItem {
   nftError?: string;
   /** Whether the agent supports Xray StatsService per-user traffic counting. */
   statsCapable?: boolean;
+  extraIPs?: string;
+  trafficGuard?: boolean;
+  trafficPaused?: boolean;
+  trafficGuardError?: string;
+  trafficQuotaGb?: number;
+  trafficCalc?: "" | "max" | "up" | "down";
+  trafficResetDay?: number;
   version?: string;
   remark?: string;
   expiryTime?: number;
@@ -335,6 +342,11 @@ export interface NodeMutationPayload {
   tcpListenAddr?: string;
   udpListenAddr?: string;
   interfaceName?: string;
+  trafficGuard?: boolean;
+  trafficQuotaGb?: number;
+  trafficCalc?: string;
+  trafficResetDay?: number;
+  trafficCorrection?: { upGb?: number; downGb?: number };
   http?: number;
   tls?: number;
   socks?: number;
@@ -914,6 +926,8 @@ export interface NodeRoute {
 }
 
 export interface InboundApiItem {
+  /** Local egress bind IP for direct traffic (Xray / sing-box). */
+  outboundBindIp?: string;
   /** Local egress address family, independent of the inbound listener. */
   outboundIpStrategy?:
     | "auto"
@@ -1042,6 +1056,7 @@ export interface CFPoolParsePreviewResult {
 }
 
 export interface InboundMutationPayload {
+  outboundBindIp?: string;
   outboundIpStrategy?:
     | "auto"
     | "ipv4_only"

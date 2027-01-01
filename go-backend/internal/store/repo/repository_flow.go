@@ -97,11 +97,15 @@ func (r *Repository) GetFlowUploadForwardMetas(forwardIDs []int64) (map[int64]Fl
 }
 
 func (r *Repository) UpdateForwardStatus(forwardID int64, status int, now int64) error {
+	return r.SetForwardPauseState(forwardID, status, false, now)
+}
+
+func (r *Repository) SetForwardPauseState(forwardID int64, status int, quotaPaused bool, now int64) error {
 	if r == nil || r.db == nil {
 		return errors.New("repository not initialized")
 	}
 	return r.db.Model(&model.Forward{}).Where("id = ?", forwardID).Updates(map[string]interface{}{
-		"status": status, "updated_time": now,
+		"status": status, "quota_paused": quotaPaused, "updated_time": now,
 	}).Error
 }
 

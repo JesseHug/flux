@@ -191,6 +191,20 @@ async function answer(config: InternalAxiosRequestConfig) {
   if (bare === "tunnel/entry-failover/get") {
     return { code: 0, msg: "", data: { enabled: false }, ts: Date.now() };
   }
+  if (bare === "node/update" || bare === "node/create") {
+    const node = JSON.parse(key || "{}") as {
+      trafficGuard?: boolean;
+      trafficQuotaGb?: number;
+    };
+
+    if (node.trafficGuard && !(Number(node.trafficQuotaGb) > 0)) {
+      return {
+        code: -1,
+        msg: "开启超额自动暂停前请填写每月额度",
+        ts: Date.now(),
+      };
+    }
+  }
   if (bare === "api-token/list") {
     return { code: 0, msg: "操作成功", data: [], ts: Date.now() };
   }

@@ -421,6 +421,11 @@ func (r *Repository) AddNodeTraffic(rows []model.NodeTraffic) error {
 
 // NodeTrafficSince sums each node's traffic from fromMs on.
 func (r *Repository) NodeTrafficSince(fromMs int64) (map[int64][2]int64, error) {
+	return r.NodeTrafficSinceForNodes(fromMs, nil)
+}
+
+// NodeTrafficSinceForNodes sums traffic from fromMs on, optionally scoped to nodeIDs.
+func (r *Repository) NodeTrafficSinceForNodes(fromMs int64, nodeIDs []int64) (map[int64][2]int64, error) {
 	if r == nil || r.db == nil {
 		return nil, errors.New("repository not initialized")
 	}
@@ -429,8 +434,12 @@ func (r *Repository) NodeTrafficSince(fromMs int64) (map[int64][2]int64, error) 
 		InBytes  int64
 		OutBytes int64
 	}
-	err := r.db.Model(&model.NodeTraffic{}).Select("node_id, SUM(in_bytes) AS in_bytes, SUM(out_bytes) AS out_bytes").
-		Where("hour >= ?", fromMs).Group("node_id").Scan(&rows).Error
+	q := r.db.Model(&model.NodeTraffic{}).Select("node_id, SUM(in_bytes) AS in_bytes, SUM(out_bytes) AS out_bytes").
+		Where("hour >= ?", fromMs)
+	if len(nodeIDs) > 0 {
+		q = q.Where("node_id IN ?", nodeIDs)
+	}
+	err := q.Group("node_id").Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
@@ -441,7 +450,11 @@ func (r *Repository) NodeTrafficSince(fromMs int64) (map[int64][2]int64, error) 
 	// Only buckets overlapping the lower boundary need reconstruction. Keep
 	// the full month's aggregation in SQL instead of loading every row.
 	var overlap []model.NodeTraffic
-	if err := r.db.Where("hour >= ? AND hour < ?", fromMs-int64(time.Hour/time.Millisecond), fromMs).Find(&overlap).Error; err != nil {
+	oq := r.db.Where("hour >= ? AND hour < ?", fromMs-int64(time.Hour/time.Millisecond), fromMs)
+	if len(nodeIDs) > 0 {
+		oq = oq.Where("node_id IN ?", nodeIDs)
+	}
+	if err := oq.Find(&overlap).Error; err != nil {
 		return nil, err
 	}
 	for _, row := range overlap {

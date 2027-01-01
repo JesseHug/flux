@@ -18,3 +18,11 @@ func validateOutboundIPVersion(kernelType, version, strategy string) error {
 	}
 	return nil
 }
+
+func validateOutboundBinding(kernelType, version, strategy, bind string) error {
+	effective, err := kernel.DirectIPPolicy(kernelType, strategy, bind)
+	if err != nil {
+		return err
+	}
+	return validateOutboundIPVersion(kernelType, version, effective)
+}

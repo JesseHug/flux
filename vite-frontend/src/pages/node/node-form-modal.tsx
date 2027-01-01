@@ -152,6 +152,8 @@ export function NodeFormModal({
                 setForm((prev) => ({
                   ...prev,
                   forwardMode: selected || "agent",
+                  trafficGuard:
+                    (selected || "agent") === "agent" && prev.trafficGuard,
                 }));
               }}
             >
@@ -188,6 +190,139 @@ export function NodeFormModal({
 
             {/* 高级配置 */}
             <Accordion className="px-0" variant="light">
+              <AccordionItem
+                key="traffic-plan"
+                aria-label="流量额度与保护"
+                className="[&_[data-slot=accordion-trigger]]:no-underline [&_[data-slot=accordion-trigger]]:hover:no-underline"
+                title={
+                  <span className="text-small text-default-500 font-medium">
+                    流量额度与保护
+                    <span className="ml-2 text-xs font-normal">
+                      {Number(form.trafficQuotaGb) > 0
+                        ? `${form.trafficQuotaGb} GB${form.trafficGuard ? " · 超额暂停" : ""}`
+                        : "不限"}
+                    </span>
+                  </span>
+                }
+              >
+                <div className="space-y-3 pb-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <Input
+                      errorMessage={errors.trafficQuotaGb}
+                      isInvalid={!!errors.trafficQuotaGb}
+                      label="每月额度 (GB)"
+                      min={0}
+                      placeholder="0 为不限"
+                      type="number"
+                      value={form.trafficQuotaGb}
+                      variant="bordered"
+                      onChange={(e) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          trafficQuotaGb: e.target.value,
+                        }))
+                      }
+                    />
+                    <Select
+                      label="计费方式"
+                      selectedKeys={[form.trafficCalc || "sum"]}
+                      variant="bordered"
+                      onSelectionChange={(keys) => {
+                        const picked = String(Array.from(keys)[0] ?? "sum");
+
+                        setForm((prev) => ({
+                          ...prev,
+                          trafficCalc:
+                            picked === "max" ||
+                            picked === "up" ||
+                            picked === "down"
+                              ? picked
+                              : "",
+                        }));
+                      }}
+                    >
+                      <SelectItem key="sum">双向之和</SelectItem>
+                      <SelectItem key="max">取较大方向</SelectItem>
+                      <SelectItem key="up">仅上行</SelectItem>
+                      <SelectItem key="down">仅下行</SelectItem>
+                    </Select>
+                    <Input
+                      errorMessage={errors.trafficResetDay}
+                      isInvalid={!!errors.trafficResetDay}
+                      label="每月重置日"
+                      max={31}
+                      min={1}
+                      placeholder="1"
+                      type="number"
+                      value={form.trafficResetDay}
+                      variant="bordered"
+                      onChange={(e) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          trafficResetDay: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                  {form.forwardMode === "agent" && (
+                    <div className="flex items-start justify-between gap-3 rounded-lg border border-divider px-3 py-2.5">
+                      <div className="space-y-0.5">
+                        <div className="text-sm font-medium">超额自动暂停</div>
+                        <p className="text-xs text-default-500">
+                          按上方计费方式统计。达到额度后暂停本机转发和节点服务，重置或用量低于额度后恢复。需
+                          Agent 3.6.16 及以上，用量上报有延迟。
+                        </p>
+                      </div>
+                      <Switch
+                        isSelected={form.trafficGuard}
+                        size="sm"
+                        onValueChange={(value) =>
+                          setForm((prev) => ({ ...prev, trafficGuard: value }))
+                        }
+                      />
+                    </div>
+                  )}
+                  {form.id && (
+                    <details className="rounded-lg border border-divider px-3 py-2">
+                      <summary className="cursor-pointer text-xs font-medium text-default-600">
+                        流量校正（可选）
+                      </summary>
+                      <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <Input
+                          label="本期已用上传 (GB)"
+                          min={0}
+                          placeholder="留空不改"
+                          step="0.01"
+                          type="number"
+                          value={form.correctUpGb}
+                          variant="bordered"
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              correctUpGb: e.target.value,
+                            }))
+                          }
+                        />
+                        <Input
+                          label="本期已用下载 (GB)"
+                          min={0}
+                          placeholder="留空不改"
+                          step="0.01"
+                          type="number"
+                          value={form.correctDownGb}
+                          variant="bordered"
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              correctDownGb: e.target.value,
+                            }))
+                          }
+                        />
+                      </div>
+                    </details>
+                  )}
+                </div>
+              </AccordionItem>
               <AccordionItem
                 key="notifications"
                 aria-label="通知设置"

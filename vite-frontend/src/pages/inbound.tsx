@@ -669,23 +669,35 @@ export default function InboundPage() {
     const badges = (
       <>
         <TagChips max={3} tags={item.tags} />
-        {item.outboundIpStrategy && item.outboundIpStrategy !== "auto" && (
+        {item.outboundBindIp && (
           <Chip
-            className="shrink-0 whitespace-nowrap"
+            className="max-w-48 truncate"
             color="primary"
             size="sm"
             variant="flat"
           >
-            {
-              {
-                ipv4_only: "IPv4 出站",
-                ipv6_only: "IPv6 出站",
-                prefer_ipv4: "优先 IPv4",
-                prefer_ipv6: "优先 IPv6",
-              }[item.outboundIpStrategy]
-            }
+            出口 {item.outboundBindIp}
           </Chip>
         )}
+        {!item.outboundBindIp &&
+          item.outboundIpStrategy &&
+          item.outboundIpStrategy !== "auto" && (
+            <Chip
+              className="shrink-0 whitespace-nowrap"
+              color="primary"
+              size="sm"
+              variant="flat"
+            >
+              {
+                {
+                  ipv4_only: "IPv4 出站",
+                  ipv6_only: "IPv6 出站",
+                  prefer_ipv4: "优先 IPv4",
+                  prefer_ipv6: "优先 IPv6",
+                }[item.outboundIpStrategy]
+              }
+            </Chip>
+          )}
         {item.relayCount > 0 && (
           <Chip
             className="shrink-0 whitespace-nowrap"

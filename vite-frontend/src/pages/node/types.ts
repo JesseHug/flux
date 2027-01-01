@@ -26,6 +26,12 @@ export interface Node {
   tcpListenAddr?: string;
   udpListenAddr?: string;
   extraIPs?: string;
+  trafficGuard?: boolean;
+  trafficPaused?: boolean;
+  trafficGuardError?: string;
+  trafficQuotaGb?: number;
+  trafficCalc?: "" | "max" | "up" | "down";
+  trafficResetDay?: number;
   version?: string;
   http?: number; // 0 关 1 开
   tls?: number; // 0 关 1 开
@@ -67,6 +73,12 @@ export interface NodeForm {
   udpListenAddr: string;
   interfaceName: string;
   extraIPs: string;
+  trafficQuotaGb: string;
+  trafficGuard: boolean;
+  trafficCalc: "" | "max" | "up" | "down";
+  trafficResetDay: string;
+  correctUpGb: string;
+  correctDownGb: string;
   forwardMode: "agent" | "nftables" | "lite";
   sshHost: string;
   sshPort: string;

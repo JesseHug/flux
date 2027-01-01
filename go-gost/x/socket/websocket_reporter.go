@@ -384,6 +384,10 @@ func buildWebSocketCandidates(addr string, secret string, version string, http i
 	query := "/system-info?type=1&secret=" + url.QueryEscape(secret) + "&version=" + url.QueryEscape(version) +
 		"&http=" + strconv.Itoa(http) + "&tls=" + strconv.Itoa(tls) + "&socks=" + strconv.Itoa(socks)
 
+	if service.TrafficPaused() {
+		query += "&trafficPaused=1"
+	}
+
 	schemes := []string{"wss", "ws"}
 	if mappedScheme := mapToWebSocketScheme(explicitScheme); mappedScheme != "" {
 		if mappedScheme == "ws" {
@@ -884,7 +888,7 @@ func isMutationCommand(commandType string) bool {
 		"addchains", "updatechains", "deletechains",
 		"addlimiters", "updatelimiters", "deletelimiters",
 		"addclimiters", "updateclimiters", "deleteclimiters",
-		"setprotocol", "upgradeagent", "rollbackagent", "reload":
+		"settrafficpause", "setprotocol", "upgradeagent", "rollbackagent", "reload":
 		return true
 	default:
 		return false
@@ -992,6 +996,9 @@ func (w *WebSocketReporter) routeCommand(ctx context.Context, cmd CommandMessage
 		response.Type = "ServiceMonitorCheckResponse"
 		response.Data = checkResult
 
+	case "SetTrafficPause":
+		err = handleTrafficPause(cmd.Data)
+		response.Type = "SetTrafficPauseResponse"
 	// Protocol blocking switches
 	case "SetProtocol":
 		err = w.handleSetProtocol(cmd.Data)

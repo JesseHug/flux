@@ -8,7 +8,7 @@ import (
 func isNodeNotifyEvent(event string) bool {
 	switch event {
 	case notifyEventNodeOffline, notifyEventInboundDown, notifyEventLatencyBad,
-		notifyEventRouteChange, notifyEventKernelError, notifyEventNodeExpiry:
+		notifyEventRouteChange, notifyEventKernelError, notifyEventNodeExpiry, notifyEventTrafficGuard:
 		return true
 	}
 	return false

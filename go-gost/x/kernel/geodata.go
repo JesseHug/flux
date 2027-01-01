@@ -200,7 +200,7 @@ func (m *Manager) swapGeoFiles(job geoJob, staged []string) {
 	m.mu.Lock()
 	enabled := inst.req.Enabled
 	m.mu.Unlock()
-	if enabled {
+	if enabled && !m.trafficPaused {
 		m.stopProcesses(inst)
 		if err := m.syncNft(); err != nil {
 			m.logGeo(job.kernelType, "分流数据已替换，但内核未启动: "+err.Error())

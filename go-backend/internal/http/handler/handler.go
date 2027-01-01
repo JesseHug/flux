@@ -38,6 +38,7 @@ type Handler struct {
 	healthCheck     *health.Checker
 	nftablesManager nftablesRuntimeManager
 
+	trafficGuardLocks sync.Map
 	quotaControlMu    sync.Mutex
 	quotaPauseAcks    map[int64]time.Time
 	forwardPortMu     sync.Mutex

@@ -144,6 +144,7 @@ type inboundView struct {
 	// RateUpMbps / RateDownMbps: the inbound's speed limits, 0 = none.
 	RateUpMbps         int               `json:"rateUpMbps"`
 	RateDownMbps       int               `json:"rateDownMbps"`
+	OutboundBindIP     string            `json:"outboundBindIp"`
 	OutboundIPStrategy string            `json:"outboundIpStrategy"`
 	Tags               []string          `json:"tags"`
 	CDN                *kernel.CDNConfig `json:"cdn,omitempty"`
@@ -173,6 +174,7 @@ type inboundSecurityRequest struct {
 }
 
 type inboundRequest struct {
+	OutboundBindIP       *string                 `json:"outboundBindIp"`
 	OutboundIPStrategy   *string                 `json:"outboundIpStrategy"`
 	ID                   int64                   `json:"id"`
 	NodeID               int64                   `json:"nodeId"`
@@ -232,7 +234,7 @@ type inboundRequest struct {
 
 func inboundFromModel(row model.NodeInbound) (kernel.Inbound, error) {
 	in := kernel.Inbound{ID: row.ID, Protocol: row.Protocol, Listen: row.Listen, Port: row.Port,
-		AcceptProxyProtocol: row.AcceptProxyProtocol == 1, OutboundIPStrategy: row.OutboundIPStrategy}
+		AcceptProxyProtocol: row.AcceptProxyProtocol == 1, OutboundBindIP: row.OutboundBindIP, OutboundIPStrategy: row.OutboundIPStrategy}
 	if err := unmarshalOptional(row.Settings, &in.Settings); err != nil {
 		return in, fmt.Errorf("入站 %d settings 损坏: %v", row.ID, err)
 	}
@@ -298,6 +300,7 @@ func applyInboundToModel(in kernel.Inbound, row *model.NodeInbound) error {
 	row.Transport = string(transport)
 	row.Security = string(security)
 	row.Extra = string(in.Extra)
+	row.OutboundBindIP = in.OutboundBindIP
 	row.OutboundIPStrategy = in.OutboundIPStrategy
 	return nil
 }
@@ -715,6 +718,7 @@ func (h *Handler) inboundList(w http.ResponseWriter, r *http.Request) {
 			DefaultBlock:       row.DefaultBlock == 1,
 			RateUpMbps:         row.RateUpMbps,
 			RateDownMbps:       row.RateDownMbps,
+			OutboundBindIP:     row.OutboundBindIP,
 			OutboundIPStrategy: row.OutboundIPStrategy,
 			Tags:               splitTags(row.Tags),
 			CDN:                rowCDNConfig(row),
@@ -817,6 +821,7 @@ func (h *Handler) inboundPatch(w http.ResponseWriter, r *http.Request) {
 		Remark               *string             `json:"remark"`
 		OutboundID           *int64              `json:"outboundId"`
 		DialerProxyInboundID *int64              `json:"dialerProxyInboundId"`
+		OutboundBindIP       *string             `json:"outboundBindIp"`
 		OutboundIPStrategy   *string             `json:"outboundIpStrategy"`
 		ShareAddressMode     *string             `json:"shareAddressMode"`
 		ShareHost            *string             `json:"shareHost"`
@@ -844,7 +849,7 @@ func (h *Handler) inboundPatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isExternalInbound(existing) {
-		if req.OutboundID != nil || req.SplitRules != nil || req.OutboundIPStrategy != nil ||
+		if req.OutboundID != nil || req.SplitRules != nil || req.OutboundBindIP != nil || req.OutboundIPStrategy != nil ||
 			req.ShareAddressMode != nil || req.ShareHost != nil || req.SharePort != nil || req.AcceptProxyProtocol != nil ||
 			req.RelayWhitelist != nil || req.WhitelistExtra != nil || req.CDN != nil ||
 			req.RateUpMbps != nil || req.RateDownMbps != nil {
@@ -870,6 +875,7 @@ func (h *Handler) inboundPatch(w http.ResponseWriter, r *http.Request) {
 		Remark:               req.Remark,
 		OutboundID:           req.OutboundID,
 		DialerProxyInboundID: req.DialerProxyInboundID,
+		OutboundBindIP:       req.OutboundBindIP,
 		OutboundIPStrategy:   req.OutboundIPStrategy,
 		ShareAddressMode:     req.ShareAddressMode,
 		ShareHost:            req.ShareHost,
@@ -1159,6 +1165,7 @@ func (h *Handler) saveManagedInbound(w http.ResponseWriter, row model.NodeInboun
 	}
 
 	in := kernel.Inbound{
+		OutboundBindIP:      row.OutboundBindIP,
 		OutboundIPStrategy:  row.OutboundIPStrategy,
 		ID:                  row.ID,
 		Protocol:            protocol,
@@ -1170,10 +1177,13 @@ func (h *Handler) saveManagedInbound(w http.ResponseWriter, row model.NodeInboun
 		Extra:               extra,
 		AcceptProxyProtocol: acceptProxy,
 	}
+	if req.OutboundBindIP != nil {
+		in.OutboundBindIP = strings.TrimSpace(*req.OutboundBindIP)
+	}
 	if req.OutboundIPStrategy != nil {
 		in.OutboundIPStrategy = *req.OutboundIPStrategy
 	}
-	if err := validateOutboundIPVersion(k.KernelType, k.Version, in.OutboundIPStrategy); err != nil {
+	if err := validateOutboundBinding(k.KernelType, k.Version, in.OutboundIPStrategy, in.OutboundBindIP); err != nil {
 		response.WriteJSON(w, response.ErrDefault(err.Error()))
 		return
 	}
@@ -1268,6 +1278,7 @@ func (h *Handler) saveManagedInbound(w http.ResponseWriter, row model.NodeInboun
 		response.WriteJSON(w, response.ErrDefault(fmt.Sprintf("自动申请证书需要 sing-box 1.14 及以上，服务器安装的是 %s", k.Version)))
 		return
 	}
+	row.OutboundBindIP = in.OutboundBindIP
 	row.OutboundIPStrategy = in.OutboundIPStrategy
 	prevTargets := outboundTargets(row)
 
@@ -1299,6 +1310,24 @@ func (h *Handler) saveManagedInbound(w http.ResponseWriter, row model.NodeInboun
 	} else if msg != "" {
 		response.WriteJSON(w, response.ErrDefault(msg))
 		return
+	}
+
+	addressChanged := update && (row.Listen != in.Listen || row.Port != in.Port)
+	if addressChanged {
+		preview := row
+		preview.Listen = in.Listen
+		preview.Port = in.Port
+		if relays, rerr := h.repo.ListInboundRelays(row.ID); rerr == nil {
+			for _, rel := range relays {
+				if !rel.ForwardExists || rel.Managed != 1 {
+					continue
+				}
+				if _, err := h.relayTarget(&preview, &tunnelRecord{ID: rel.TunnelID, Type: rel.TunnelType}); err != nil {
+					response.WriteJSON(w, response.ErrDefault(err.Error()))
+					return
+				}
+			}
+		}
 	}
 
 	if err := applyInboundToModel(in, &row); err != nil {
@@ -1394,6 +1423,9 @@ func (h *Handler) saveManagedInbound(w http.ResponseWriter, row model.NodeInboun
 	}
 	if update && prevAcceptProxy != row.AcceptProxyProtocol {
 		warnings = h.syncRelayProxyProtocol(row)
+	}
+	if addressChanged {
+		warnings = append(warnings, h.retargetRelays(&row)...)
 	}
 	if err := h.applyKernel(k.ID, false); err != nil {
 		warnings = append([]string{"下发到服务器失败: " + err.Error()}, warnings...)
@@ -2201,7 +2233,7 @@ func (h *Handler) buildKernelApplyPayloadWithOptions(k *model.NodeKernel, realmO
 		if row.Enabled != 1 {
 			continue
 		}
-		if err := validateOutboundIPVersion(k.KernelType, k.Version, row.OutboundIPStrategy); err != nil {
+		if err := validateOutboundBinding(k.KernelType, k.Version, row.OutboundIPStrategy, row.OutboundBindIP); err != nil {
 			return nil, "", err
 		}
 		in, err := inboundFromModel(row)
@@ -2660,7 +2692,7 @@ func (h *Handler) checkKernelVersionFits(kernelID int64, kernelType, version str
 		return err
 	}
 	for _, row := range rows {
-		if err := validateOutboundIPVersion(kernelType, version, row.OutboundIPStrategy); err != nil {
+		if err := validateOutboundBinding(kernelType, version, row.OutboundIPStrategy, row.OutboundBindIP); err != nil {
 			return fmt.Errorf("入站 %s：%v", row.Name, err)
 		}
 		in, err := inboundFromModel(row)
@@ -2960,6 +2992,10 @@ func (h *Handler) pollNodeKernelsWith(nodeID int64, evenIfNone bool, triggerSubS
 		}
 		s, ok := byType[k.KernelType]
 		if !ok || s.ConfigHash != k.ConfigHash {
+			// Skip drift re-apply while the node is paused by traffic guard.
+			if node, _ := h.repo.GetNodeByID(nodeID); node != nil && node.TrafficPaused {
+				continue
+			}
 			// The agent lost a config it had acknowledged (reinstall, state
 			// wipe): push it again. A failed apply is left for the user or
 			// the next reconnect instead of retrying a download every poll.

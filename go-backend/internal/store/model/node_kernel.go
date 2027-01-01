@@ -77,6 +77,7 @@ type NodeInbound struct {
 	// port via nftables (0 = unlimited).
 	RateUpMbps         int    `gorm:"column:rate_up_mbps;not null;default:0"`
 	RateDownMbps       int    `gorm:"column:rate_down_mbps;not null;default:0"`
+	OutboundBindIP     string `gorm:"column:outbound_bind_ip;type:varchar(45);not null;default:''"`
 	OutboundIPStrategy string `gorm:"column:outbound_ip_strategy;type:varchar(20);not null;default:'auto'"`
 	// Tags are the user's labels (comma-separated), for telling nodes apart
 	// in the list; they do not affect rendering or subscriptions.

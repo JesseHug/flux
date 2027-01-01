@@ -455,6 +455,7 @@ func (h *Handler) inboundSplitSave(w http.ResponseWriter, r *http.Request) {
 		OutboundID         int64              `json:"outboundId"`
 		SplitRules         []kernel.SplitRule `json:"splitRules"`
 		DefaultBlock       *bool              `json:"defaultBlock"`
+		OutboundBindIP     *string            `json:"outboundBindIp"`
 		OutboundIPStrategy *string            `json:"outboundIpStrategy"`
 	}
 	if err := decodeJSON(r.Body, &req); err != nil {
@@ -471,6 +472,9 @@ func (h *Handler) inboundSplitSave(w http.ResponseWriter, r *http.Request) {
 		response.WriteJSON(w, response.ErrDefault("内核不存在"))
 		return
 	}
+	if req.OutboundBindIP != nil {
+		row.OutboundBindIP = strings.TrimSpace(*req.OutboundBindIP)
+	}
 	if req.OutboundIPStrategy != nil {
 		strategy, err := kernel.NormalizeOutboundIPStrategy(k.KernelType, *req.OutboundIPStrategy)
 		if err != nil {
@@ -479,11 +483,11 @@ func (h *Handler) inboundSplitSave(w http.ResponseWriter, r *http.Request) {
 		}
 		row.OutboundIPStrategy = strategy
 	}
-	if err := validateOutboundIPVersion(k.KernelType, k.Version, row.OutboundIPStrategy); err != nil {
+	if err := validateOutboundBinding(k.KernelType, k.Version, row.OutboundIPStrategy, row.OutboundBindIP); err != nil {
 		response.WriteJSON(w, response.ErrDefault(err.Error()))
 		return
 	}
-	if err := kernel.ValidateOutboundIPExtra(k.KernelType, row.OutboundIPStrategy, json.RawMessage(row.Extra)); err != nil {
+	if err := kernel.ValidateOutboundIPExtra(k.KernelType, row.OutboundIPStrategy, json.RawMessage(row.Extra), row.OutboundBindIP); err != nil {
 		response.WriteJSON(w, response.ErrDefault(err.Error()))
 		return
 	}

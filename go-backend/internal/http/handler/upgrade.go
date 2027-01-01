@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"regexp"
@@ -488,6 +489,9 @@ func (h *Handler) onNodeOnline(nodeID int64) {
 		return
 	}
 	h.notifyNodeOnline(nodeID)
+	if err := h.syncTrafficGuard(nodeID, true); err != nil {
+		log.Printf("traffic guard reconnect node=%d: %v", nodeID, err)
+	}
 	if node, err := h.getNodeRecord(nodeID); err == nil && (node == nil || node.Status != 1) {
 		return // The next connection will resume any pending reconciliation.
 	}

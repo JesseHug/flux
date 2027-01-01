@@ -275,10 +275,14 @@ func (r *Repository) exportNodes() ([]model.NodeBackup, error) {
 			CreatedTime: n.CreatedTime, Status: n.Status,
 			TCPListenAddr: n.TCPListenAddr, UDPListenAddr: n.UDPListenAddr,
 			Inx: n.Inx, IsRemote: n.IsRemote,
-			ForwardMode:    defaultNodeForwardMode(n.ForwardMode),
-			LatencyTargets: n.LatencyTargets,
-			NotifyEvents:   &n.NotifyEvents,
-			SSHConfig:      sshByNodeID[n.ID],
+			ForwardMode:     defaultNodeForwardMode(n.ForwardMode),
+			LatencyTargets:  n.LatencyTargets,
+			NotifyEvents:    &n.NotifyEvents,
+			SSHConfig:       sshByNodeID[n.ID],
+			TrafficGuard:    n.TrafficGuard,
+			TrafficQuotaGB:  n.TrafficQuotaGB,
+			TrafficCalc:     n.TrafficCalc,
+			TrafficResetDay: n.TrafficResetDay,
 		}
 		if n.ExpiryTime.Valid {
 			b.ExpiryTime = n.ExpiryTime.Int64
@@ -384,7 +388,7 @@ func (r *Repository) exportForwards() ([]model.ForwardBackup, error) {
 			ID: f.ID, UserID: f.UserID, UserName: f.UserName, Name: f.Name,
 			TunnelID: f.TunnelID, RemoteAddr: f.RemoteAddr, Strategy: f.Strategy,
 			InFlow: f.InFlow, OutFlow: f.OutFlow, CreatedTime: f.CreatedTime,
-			UpdatedTime: f.UpdatedTime, Status: f.Status, Inx: f.Inx,
+			UpdatedTime: f.UpdatedTime, Status: f.Status, QuotaPaused: f.QuotaPaused, Inx: f.Inx,
 			MaxConn:              f.MaxConn,
 			IPMaxConn:            f.IPMaxConn,
 			ProxyProtocol:        f.ProxyProtocol,
@@ -790,6 +794,18 @@ func importNodes(tx *gorm.DB, nodes []model.NodeBackup, now int64) (int, error) 
 			"http", "tls", "socks", "updated_time", "status", "tcp_listen_addr", "udp_listen_addr",
 			"inx", "is_remote", "forward_mode", "remote_url", "remote_token", "remote_config", "latency_targets",
 		}
+		item.TrafficGuard = n.TrafficGuard && n.TrafficQuotaGB > 0 && item.IsRemote == 0 && item.ForwardMode != "nftables" && item.ForwardMode != "lite"
+		if n.TrafficQuotaGB >= 0 {
+			item.TrafficQuotaGB = n.TrafficQuotaGB
+		}
+		switch n.TrafficCalc {
+		case model.TrafficCalcSum, model.TrafficCalcMax, model.TrafficCalcUp, model.TrafficCalcDown:
+			item.TrafficCalc = n.TrafficCalc
+		}
+		if n.TrafficResetDay >= 0 && n.TrafficResetDay <= 31 {
+			item.TrafficResetDay = n.TrafficResetDay
+		}
+		columns = append(columns, "traffic_guard", "traffic_quota_gb", "traffic_calc", "traffic_reset_day")
 		if n.NotifyEvents != nil {
 			item.NotifyEvents = *n.NotifyEvents
 			columns = append(columns, "notify_events")
@@ -930,6 +946,7 @@ func importForwards(tx *gorm.DB, forwards []model.ForwardBackup, now int64) (int
 			CreatedTime:          f.CreatedTime,
 			UpdatedTime:          now,
 			Status:               f.Status,
+			QuotaPaused:          f.Status == 0 && f.QuotaPaused,
 			Inx:                  f.Inx,
 			SpeedID:              sql.NullInt64{Int64: nullableBackupInt64(f.SpeedID), Valid: f.SpeedID != nil && *f.SpeedID > 0},
 			MaxConn:              f.MaxConn,
@@ -943,7 +960,7 @@ func importForwards(tx *gorm.DB, forwards []model.ForwardBackup, now int64) (int
 			Columns: []clause.Column{{Name: "id"}},
 			DoUpdates: clause.AssignmentColumns([]string{
 				"user_id", "user_name", "name", "tunnel_id", "remote_addr", "strategy",
-				"in_flow", "out_flow", "updated_time", "status", "inx", "speed_id", "max_conn", "ip_max_conn", "ip_speed_id", "proxy_protocol", "proxy_protocol_receive", "proxy_protocol_send",
+				"in_flow", "out_flow", "updated_time", "status", "quota_paused", "inx", "speed_id", "max_conn", "ip_max_conn", "ip_speed_id", "proxy_protocol", "proxy_protocol_receive", "proxy_protocol_send",
 			}),
 		}).Create(&item).Error
 		if err != nil {

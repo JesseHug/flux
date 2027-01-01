@@ -4,7 +4,6 @@ import (
 	"context"
 	"log"
 	"net"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -221,62 +220,80 @@ func canonicalNodeAddresses(node *model.Node) []string {
 // refreshWhitelistsForDialerNode re-applies kernels (and port muxes) for every
 // whitelisted inbound reachable from dialerNodeID when that node's IPs change.
 func (h *Handler) refreshWhitelistsForDialerNode(dialerNodeID int64) {
-	if h == nil || h.repo == nil || dialerNodeID <= 0 {
-		return
+	if warnings := h.refreshNodeAddresses(dialerNodeID); len(warnings) > 0 {
+		log.Printf("node address refresh warnings node=%d: %s", dialerNodeID, strings.Join(warnings, "；"))
+	}
+}
+
+// refreshNodeAddresses recalculates managed relay targets, rebuilds chained
+// kernels and refreshes relay whitelists / port muxes when a node's addresses
+// change, using bounded concurrency.
+func (h *Handler) refreshNodeAddresses(nodeID int64) []string {
+	if h == nil || h.repo == nil || nodeID <= 0 {
+		return nil
 	}
 	rows, err := h.repo.ListNodeInbounds()
 	if err != nil {
-		log.Printf("whitelist refresh scan failed dialer_node=%d err=%v", dialerNodeID, err)
-		return
+		return []string{err.Error()}
 	}
-	kernelIDs := make(map[int64]bool)
-	muxNodeIDs := make(map[int64]bool)
+	var warnings []string
+	byID := make(map[int64]model.NodeInbound, len(rows))
 	for _, row := range rows {
-		if isExternalInbound(&row) || row.RelayWhitelist != 1 {
-			continue
+		byID[row.ID] = row
+		if row.NodeID == nodeID && !isExternalInbound(&row) && isWildcardListen(row.Listen) {
+			warnings = append(warnings, h.retargetRelays(&row)...)
 		}
-		matched := slices.Contains(h.chainDialerNodeIDs(row.ID), dialerNodeID)
-		if !matched {
-			relays, err := h.repo.ListInboundRelays(row.ID)
-			if err == nil {
-				for _, rel := range relays {
-					if !rel.ForwardExists {
-						continue
-					}
-					dialers, err := h.relayDialerNodeIDs(rel.TunnelID, rel.TunnelType)
-					if err == nil && slices.Contains(dialers, dialerNodeID) {
-						matched = true
-						break
-					}
-				}
+	}
+	kernels := map[int64]string{}
+	muxes := map[int64]bool{}
+	whitelist := func(row model.NodeInbound) {
+		if row.ID > 0 && row.RelayWhitelist == 1 && !isExternalInbound(&row) {
+			if row.KernelID > 0 {
+				kernels[row.KernelID] = row.Name
+			}
+			if row.MuxPort > 0 {
+				muxes[row.NodeID] = true
 			}
 		}
-		if !matched {
-			continue
-		}
-		if row.KernelID > 0 {
-			kernelIDs[row.KernelID] = true
-		}
-		if row.MuxPort > 0 {
-			muxNodeIDs[row.NodeID] = true
+	}
+	for _, row := range rows {
+		for _, id := range outboundTargets(row) {
+			target, ok := byID[id]
+			if !ok {
+				continue
+			}
+			if target.NodeID == nodeID && row.NodeID != nodeID && !isExternalInbound(&row) && row.KernelID > 0 {
+				kernels[row.KernelID] = row.Name
+			}
+			if row.NodeID == nodeID {
+				whitelist(target)
+			}
 		}
 	}
-	kIDs := make([]int64, 0, len(kernelIDs))
-	for kernelID := range kernelIDs {
+	ids, err := h.repo.RelayDialerInbounds(nodeID)
+	if err != nil {
+		warnings = append(warnings, err.Error())
+	}
+	for _, id := range ids {
+		whitelist(byID[id])
+	}
+	kIDs := make([]int64, 0, len(kernels))
+	for kernelID := range kernels {
 		kIDs = append(kIDs, kernelID)
 	}
 	if errs := h.applyKernelsConcurrent(kIDs, false); len(errs) > 0 {
-		for kernelID, err := range errs {
-			log.Printf("whitelist refresh on node ip change failed kernel_id=%d dialer_node=%d err=%v", kernelID, dialerNodeID, err)
+		for kernelID, applyErr := range errs {
+			warnings = append(warnings, kernels[kernelID]+" 关联配置下发失败: "+applyErr.Error())
 		}
 	}
-	mIDs := make([]int64, 0, len(muxNodeIDs))
-	for muxNodeID := range muxNodeIDs {
+	mIDs := make([]int64, 0, len(muxes))
+	for muxNodeID := range muxes {
 		mIDs = append(mIDs, muxNodeID)
 	}
 	if errs := h.syncNodePortMuxesConcurrent(mIDs); len(errs) > 0 {
-		for muxNodeID, err := range errs {
-			log.Printf("port mux whitelist refresh on node ip change failed node_id=%d dialer_node=%d err=%v", muxNodeID, dialerNodeID, err)
+		for _, muxErr := range errs {
+			warnings = append(warnings, "端口复用白名单下发失败: "+muxErr.Error())
 		}
 	}
+	return warnings
 }

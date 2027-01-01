@@ -18,11 +18,12 @@ import (
 
 // Notification events. An empty notify_events config enables all of them.
 const (
-	notifyEventNodeOffline = "node_offline"
-	notifyEventInboundDown = "inbound_down"
-	notifyEventKernelError = "kernel_error"
-	notifyEventNodeExpiry  = "node_expiry"
-	notifyEventTest        = "test"
+	notifyEventNodeOffline  = "node_offline"
+	notifyEventInboundDown  = "inbound_down"
+	notifyEventKernelError  = "kernel_error"
+	notifyEventNodeExpiry   = "node_expiry"
+	notifyEventTrafficGuard = "traffic_guard"
+	notifyEventTest         = "test"
 )
 
 const (

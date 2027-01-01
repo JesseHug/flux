@@ -282,10 +282,16 @@ func (s *defaultService) Serve() error {
 			continue
 		}
 
+		raw := conn
+		if !forwarding.enter(&raw) {
+			_ = conn.Close()
+			continue
+		}
 		wg.Add(1)
 
 		go func() {
 			defer wg.Done()
+			defer forwarding.leave(&raw)
 
 			if v := xmetrics.GetCounter(xmetrics.MetricServiceRequestsCounter,
 				metrics.Labels{"service": s.name, "client": clientIP}); v != nil {

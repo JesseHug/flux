@@ -146,6 +146,7 @@ type Inbound struct {
 	ID                 int64           `json:"id"`
 	Protocol           string          `json:"protocol"`
 	Listen             string          `json:"listen"`
+	OutboundBindIP     string          `json:"outboundBindIp,omitempty"`
 	OutboundIPStrategy string          `json:"outboundIpStrategy,omitempty"`
 	Port               int             `json:"port"`
 	Settings           Settings        `json:"settings"`
@@ -294,6 +295,7 @@ func Normalize(kernelType string, in *Inbound) error {
 		return err
 	}
 	in.OutboundIPStrategy = strategy
+	in.OutboundBindIP = strings.TrimSpace(in.OutboundBindIP)
 
 	in.Protocol = strings.ToLower(strings.TrimSpace(in.Protocol))
 	proto, ok := info.protocol(in.Protocol)
@@ -382,7 +384,7 @@ func normalizeExtra(kernelType string, in *Inbound) error {
 		return errors.New("高级配置必须是 JSON 对象")
 	}
 	in.Extra = json.RawMessage(raw)
-	return ValidateOutboundIPExtra(kernelType, in.OutboundIPStrategy, in.Extra)
+	return ValidateOutboundIPExtra(kernelType, in.OutboundIPStrategy, in.Extra, in.OutboundBindIP)
 }
 
 func normalizeTransport(t *Transport) error {

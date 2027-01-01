@@ -239,3 +239,56 @@ func (r *Repository) GetUserTunnelByID(id int64) (*model.UserTunnel, error) {
 	}
 	return &ut, nil
 }
+
+func (r *Repository) ListUserForwardsForQuota(userID int64, status int) ([]model.ForwardRecord, error) {
+	if r == nil || r.db == nil {
+		return nil, errors.New("repository not initialized")
+	}
+	var rows []model.Forward
+	q := r.db.Where("user_id = ? AND status = ?", userID, status)
+	if status == 0 {
+		q = q.Where("quota_paused = ?", true)
+	}
+	if err := q.Order("id ASC").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]model.ForwardRecord, 0, len(rows))
+	for _, f := range rows {
+		proxyProtocolReceive, proxyProtocolSend := normalizeForwardProxyProtocol(f.ProxyProtocol, f.ProxyProtocolReceive, f.ProxyProtocolSend)
+		strategy := f.Strategy
+		if strategy == "" {
+			strategy = "fifo"
+		}
+		out = append(out, model.ForwardRecord{
+			ID:                   f.ID,
+			UserID:               f.UserID,
+			UserName:             f.UserName,
+			Name:                 f.Name,
+			TunnelID:             f.TunnelID,
+			RemoteAddr:           f.RemoteAddr,
+			Strategy:             strategy,
+			Status:               f.Status,
+			SpeedID:              f.SpeedID,
+			MaxConn:              f.MaxConn,
+			IPMaxConn:            f.IPMaxConn,
+			IPSpeedID:            f.IPSpeedID,
+			ProxyProtocol:        f.ProxyProtocol,
+			ProxyProtocolReceive: proxyProtocolReceive,
+			ProxyProtocolSend:    proxyProtocolSend,
+		})
+	}
+	return out, nil
+}
+
+// ListUsersWithQuotaPausedForwards returns active non-admin users who have at
+// least one forward paused by quota rather than manually.
+func (r *Repository) ListUsersWithQuotaPausedForwards() ([]model.User, error) {
+	if r == nil || r.db == nil {
+		return nil, errors.New("repository not initialized")
+	}
+	var users []model.User
+	paused := r.db.Model(&model.Forward{}).Select("user_id").Where("status = 0 AND quota_paused = ?", true)
+	err := r.db.Select("id", "role_id", "flow", "flow_mib", "in_flow", "out_flow", "exp_time").
+		Where("status = 1 AND role_id != 0 AND id IN (?)", paused).Find(&users).Error
+	return users, err
+}

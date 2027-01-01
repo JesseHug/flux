@@ -395,7 +395,9 @@ func (h *Handler) pauseUserForwards(userID int64, now int64) {
 	if err != nil {
 		return
 	}
-	h.pauseForwardRecords(forwards, now)
+	user, _ := h.repo.GetUserByID(userID)
+	quota := user != nil && user.Status == 1 && (user.ExpTime <= 0 || user.ExpTime > now) && flowLimitBytes(user.Flow, user.FlowMiB) < user.InFlow+user.OutFlow
+	h.pauseForwardRecords(forwards, quota, now)
 }
 
 func (h *Handler) pauseUserTunnelForwards(userID int64, tunnelID int64, now int64) {
@@ -403,17 +405,36 @@ func (h *Handler) pauseUserTunnelForwards(userID int64, tunnelID int64, now int6
 	if err != nil {
 		return
 	}
-	h.pauseForwardRecords(forwards, now)
+	h.pauseForwardRecords(forwards, false, now)
 }
 
-func (h *Handler) pauseForwardRecords(forwards []forwardRecord, now int64) {
+func (h *Handler) pauseForwardRecords(forwards []forwardRecord, quota bool, now int64) {
 	for i := range forwards {
 		forward := forwards[i]
 		if err := h.controlForwardServices(&forward, "PauseService", false); err != nil {
 			log.Printf("flow policy pause failed forward=%d: %v", forward.ID, err)
 			continue
 		}
-		_ = h.repo.UpdateForwardStatus(forward.ID, 0, now)
+		_ = h.repo.SetForwardPauseState(forward.ID, 0, quota, now)
+	}
+}
+
+func (h *Handler) resumeQuotaPausedForwards(userID int64, now int64) {
+	forwards, err := h.repo.ListUserForwardsForQuota(userID, 0)
+	if err != nil {
+		log.Printf("list user quota-paused forwards failed user_id=%d err=%v", userID, err)
+		return
+	}
+	for i := range forwards {
+		forward := forwards[i]
+		if err := h.ensureUserTunnelForwardAllowed(forward.UserID, forward.TunnelID, now); err != nil {
+			continue
+		}
+		if err := h.controlForwardServices(&forward, "ResumeService", false); err != nil {
+			log.Printf("resume quota-paused forward failed user_id=%d forward_id=%d err=%v", userID, forward.ID, err)
+			continue
+		}
+		_ = h.repo.UpdateForwardStatus(forward.ID, 1, now)
 	}
 }
 

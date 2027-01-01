@@ -48,43 +48,48 @@ func (h *Handler) nodeCreate(w http.ResponseWriter, r *http.Request) {
 	if forwardMode == "nftables" {
 		status = 1
 	}
-	if err := h.repo.CreateNode(
-		name,
-		randomToken(16),
-		serverIP,
-		nullableText(asString(req["serverIpV4"])),
-		nullableText(asString(req["serverIpV6"])),
-		defaultString(asString(req["port"]), "1000-65535"),
-		nullableText(asString(req["interfaceName"])),
-		nullableText(""),
-		nullableText(strings.TrimSpace(asString(req["remark"]))),
-		nullableUnixMilli(asInt64(req["expiryTime"], 0)),
-		nullableText(normalizeNodeRenewalCycle(asString(req["renewalCycle"]))),
-		asInt(req["http"], 0),
-		asInt(req["tls"], 0),
-		asInt(req["socks"], 0),
-		now,
-		status,
-		defaultString(asString(req["tcpListenAddr"]), "[::]"),
-		defaultString(asString(req["udpListenAddr"]), "[::]"),
-		inx,
-		asInt(req["isRemote"], 0),
-		nullableText(asString(req["remoteUrl"])),
-		nullableText(asString(req["remoteToken"])),
-		nullableText(asString(req["remoteConfig"])),
-		nullableText(asString(req["extraIPs"])),
-		forwardMode,
-		notifyEvents,
-	); err != nil {
-		response.WriteJSON(w, response.Err(-2, err.Error()))
-		return
-	}
-	nodeID, err := h.findCreatedNodeID(name, serverIP)
+	secret := randomToken(16)
+	err = h.repo.Transaction(func(tx *repo.Repository) error {
+		if err := tx.CreateNode(
+			name,
+			secret,
+			serverIP,
+			nullableText(asString(req["serverIpV4"])),
+			nullableText(asString(req["serverIpV6"])),
+			defaultString(asString(req["port"]), "1000-65535"),
+			nullableText(asString(req["interfaceName"])),
+			nullableText(""),
+			nullableText(strings.TrimSpace(asString(req["remark"]))),
+			nullableUnixMilli(asInt64(req["expiryTime"], 0)),
+			nullableText(normalizeNodeRenewalCycle(asString(req["renewalCycle"]))),
+			asInt(req["http"], 0),
+			asInt(req["tls"], 0),
+			asInt(req["socks"], 0),
+			now,
+			status,
+			defaultString(asString(req["tcpListenAddr"]), "[::]"),
+			defaultString(asString(req["udpListenAddr"]), "[::]"),
+			inx,
+			asInt(req["isRemote"], 0),
+			nullableText(asString(req["remoteUrl"])),
+			nullableText(asString(req["remoteToken"])),
+			nullableText(asString(req["remoteConfig"])),
+			nullableText(asString(req["extraIPs"])),
+			forwardMode,
+			notifyEvents,
+		); err != nil {
+			return err
+		}
+		node, err := tx.GetNodeBySecret(secret)
+		if err != nil {
+			return err
+		}
+		if node == nil {
+			return errors.New("无法查询新建服务器")
+		}
+		return saveNodeDetails(tx, node.ID, req, forwardMode, now, false)
+	})
 	if err != nil {
-		response.WriteJSON(w, response.Err(-2, err.Error()))
-		return
-	}
-	if err := h.persistNodeSSHConfig(nodeID, req, forwardMode, now, false); err != nil {
 		response.WriteJSON(w, response.Err(-2, err.Error()))
 		return
 	}
@@ -139,79 +144,103 @@ func (h *Handler) nodeUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	usesNftablesRuntime := forwardMode == "nftables" || defaultNodeForwardMode(currentForwardMode) == "nftables"
-	existingNode, _ := h.repo.GetNodeByID(id)
+	existingNode, err := h.repo.GetNodeByID(id)
+	if err != nil || existingNode == nil {
+		response.WriteJSON(w, response.ErrDefault("服务器不存在"))
+		return
+	}
 	oldAddrs := canonicalNodeAddresses(existingNode)
-	isRemoteNode := existingNode != nil && existingNode.IsRemote == 1
-	if !isRemoteNode && currentStatus == 1 && !usesNftablesRuntime && (newHTTP != currentHTTP || newTLS != currentTLS || newSocks != currentSocks) {
-		if err := h.applyNodeProtocolChange(id, newHTTP, newTLS, newSocks); err != nil {
-			response.WriteJSON(w, response.ErrDefault(err.Error()))
-			return
-		}
-	}
-
+	changeProtocol := existingNode.IsRemote != 1 && currentStatus == 1 && !usesNftablesRuntime && (newHTTP != currentHTTP || newTLS != currentTLS || newSocks != currentSocks)
 	now := time.Now().UnixMilli()
-	if err := h.repo.UpdateNode(id,
-		asString(req["name"]),
-		serverIP,
-		nullableText(asString(req["serverIpV4"])),
-		nullableText(asString(req["serverIpV6"])),
-		defaultString(asString(req["port"]), "1000-65535"),
-		nullableText(asString(req["interfaceName"])),
-		nullableText(asString(req["extraIPs"])),
-		nullableText(strings.TrimSpace(asString(req["remark"]))),
-		nullableUnixMilli(asInt64(req["expiryTime"], 0)),
-		nullableText(normalizeNodeRenewalCycle(asString(req["renewalCycle"]))),
-		forwardMode,
-		newHTTP,
-		newTLS,
-		newSocks,
-		defaultString(asString(req["tcpListenAddr"]), "[::]"),
-		defaultString(asString(req["udpListenAddr"]), "[::]"),
-		now,
-		notifyEvents,
-	); err != nil {
+	err = h.repo.Transaction(func(tx *repo.Repository) error {
+		if err := tx.UpdateNode(id,
+			asString(req["name"]),
+			serverIP,
+			nullableText(asString(req["serverIpV4"])),
+			nullableText(asString(req["serverIpV6"])),
+			defaultString(asString(req["port"]), "1000-65535"),
+			nullableText(asString(req["interfaceName"])),
+			nullableText(asString(req["extraIPs"])),
+			nullableText(strings.TrimSpace(asString(req["remark"]))),
+			nullableUnixMilli(asInt64(req["expiryTime"], 0)),
+			nullableText(normalizeNodeRenewalCycle(asString(req["renewalCycle"]))),
+			forwardMode,
+			newHTTP,
+			newTLS,
+			newSocks,
+			defaultString(asString(req["tcpListenAddr"]), "[::]"),
+			defaultString(asString(req["udpListenAddr"]), "[::]"),
+			now,
+			notifyEvents,
+		); err != nil {
+			return err
+		}
+		if err := saveNodeDetails(tx, id, req, forwardMode, now, true); err != nil {
+			return err
+		}
+		if forwardMode == "nftables" && currentStatus != 1 {
+			return tx.UpdateNodeStatus(id, 1)
+		}
+		if changeProtocol {
+			commands := &Handler{repo: tx, wsServer: h.wsServer}
+			return commands.applyNodeProtocolChange(id, newHTTP, newTLS, newSocks)
+		}
+		return nil
+	})
+	if err != nil {
 		response.WriteJSON(w, response.Err(-2, err.Error()))
 		return
 	}
-	if err := h.persistNodeSSHConfig(id, req, forwardMode, now, true); err != nil {
-		response.WriteJSON(w, response.Err(-2, err.Error()))
-		return
-	}
-	if forwardMode == "nftables" && currentStatus != 1 {
-		if err := h.repo.UpdateNodeStatus(id, 1); err != nil {
-			response.WriteJSON(w, response.Err(-2, err.Error()))
-			return
+	var warnings []string
+	if existingNode.TrafficGuard || existingNode.TrafficPaused || existingNode.TrafficGuardError != "" || asBool(req["trafficGuard"], false) {
+		if err := h.syncTrafficGuard(id, false); err != nil {
+			warnings = append(warnings, "流量保护待同步，"+err.Error())
 		}
 	}
 	if updatedNode, _ := h.repo.GetNodeByID(id); updatedNode != nil {
 		if !slices.Equal(oldAddrs, canonicalNodeAddresses(updatedNode)) {
-			h.refreshWhitelistsForDialerNode(id)
+			warnings = append(warnings, h.refreshNodeAddresses(id)...)
 		}
 	}
-	response.WriteJSON(w, response.OKEmpty())
+	result := response.OKEmpty()
+	if len(warnings) > 0 {
+		result.Msg = "已保存，但" + strings.Join(warnings, "；")
+	}
+	response.WriteJSON(w, result)
 }
 
-func (h *Handler) findCreatedNodeID(name, serverIP string) (int64, error) {
-	if h == nil || h.repo == nil {
-		return 0, errors.New("handler not initialized")
+// Keep SSH, traffic plan and corrections in the same transaction as the node.
+func saveNodeDetails(tx *repo.Repository, id int64, req map[string]interface{}, mode string, now int64, update bool) error {
+	h := &Handler{repo: tx}
+	if err := h.persistNodeSSHConfig(id, req, mode, now, update); err != nil {
+		return err
 	}
-	nodes, err := h.repo.ListNodes()
+	if err := h.applyNodeTrafficPlanRequest(id, req, now); err != nil {
+		return err
+	}
+	node, err := tx.GetNodeByID(id)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	for i := len(nodes) - 1; i >= 0; i-- {
-		item := nodes[i]
-		if asString(item["name"]) != name {
-			continue
+	if node == nil {
+		return errors.New("服务器不存在")
+	}
+	if (mode == "nftables" || mode == "lite") && (node.TrafficPaused || node.TrafficGuardError != "") {
+		return errors.New("请先解除服务器流量保护，等待 Agent 确认后再切换模式")
+	}
+	if node.TrafficGuard {
+		if mode == "nftables" || mode == "lite" || node.IsRemote != 0 {
+			return errors.New("超额自动暂停仅支持本面板直接管理的 Agent 服务器")
 		}
-		if asString(item["serverIp"]) != serverIP {
-			continue
+		if node.TrafficQuotaGB <= 0 {
+			return errors.New("开启超额自动暂停前请填写每月额度")
 		}
-		if nodeID := asInt64(item["id"], 0); nodeID > 0 {
-			return nodeID, nil
+		version, _, _ := strings.Cut(strings.TrimSpace(node.Version.String), " ")
+		if versionBelow(version, 3, 6, 16) {
+			return errors.New("请先升级 Agent 至 3.6.16 或更高版本")
 		}
 	}
-	return 0, errors.New("服务器创建成功，但未能查询到服务器记录")
+	return nil
 }
 
 func (h *Handler) persistNodeSSHConfig(nodeID int64, req map[string]interface{}, forwardMode string, now int64, preserveSecrets bool) error {

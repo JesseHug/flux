@@ -9,6 +9,7 @@ import { Checkbox } from "@/shadcn-bridge/heroui/checkbox";
 import { getConnectionStatusMeta } from "@/pages/node/display";
 import { formatUptime } from "@/pages/node/format";
 import { SortableItem } from "@/pages/node/helpers";
+import { TrafficGuardBadge } from "@/pages/node/node-row";
 import { NodeLiveStats } from "@/pages/node/node-live-stats";
 import { useThemeContext } from "@/themes/context";
 import { cabinLabel } from "@/themes/stardew/assets";
@@ -111,6 +112,7 @@ export const NodeCabinCard = memo(function NodeCabinCard({
                   <span className="truncate text-sm font-bold text-foreground">
                     {node.name}
                   </span>
+                  <TrafficGuardBadge node={node} />
                   {isRemoteNode && (
                     <Chip className="shrink-0" size="sm" variant="flat">
                       远程

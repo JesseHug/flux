@@ -236,6 +236,7 @@ func allowAddrMatch(remote net.Addr, allow []netip.Prefix) bool {
 // sniMux multiplexes incoming TCP connections on a single port (typically 443)
 // by peeking the TLS ClientHello SNI without terminating TLS.
 type sniMux struct {
+	active  map[net.Conn]net.Conn // accepted client to backend, nil until connected
 	mu      sync.Mutex
 	cfg     MuxConfig
 	ln      net.Listener
@@ -245,7 +246,7 @@ type sniMux struct {
 }
 
 func newSNIMux() *sniMux {
-	return &sniMux{}
+	return &sniMux{active: make(map[net.Conn]net.Conn)}
 }
 
 func (s *sniMux) apply(cfg MuxConfig) (MuxState, error) {
@@ -324,6 +325,13 @@ func (s *sniMux) stop() {
 	}
 	s.running = false
 	s.table.Store(&muxTable{})
+	for client, backend := range s.active {
+		_ = client.Close()
+		if backend != nil {
+			_ = backend.Close()
+		}
+	}
+	clear(s.active)
 }
 
 func (s *sniMux) config() MuxConfig {
@@ -365,12 +373,25 @@ func (s *sniMux) serve(ln net.Listener) {
 			s.mu.Unlock()
 			return
 		}
+		s.mu.Lock()
+		if s.ln != ln {
+			s.mu.Unlock()
+			_ = conn.Close()
+			return
+		}
+		s.active[conn] = nil
+		s.mu.Unlock()
 		go s.handleConn(conn)
 	}
 }
 
 func (s *sniMux) handleConn(client net.Conn) {
-	defer client.Close()
+	defer func() {
+		s.mu.Lock()
+		delete(s.active, client)
+		s.mu.Unlock()
+		_ = client.Close()
+	}()
 	if tc, ok := client.(*net.TCPConn); ok {
 		_ = tc.SetKeepAlive(true)
 		_ = tc.SetKeepAlivePeriod(30 * time.Second)
@@ -395,6 +416,13 @@ func (s *sniMux) handleConn(client net.Conn) {
 		return
 	}
 	defer backend.Close()
+	s.mu.Lock()
+	if _, active := s.active[client]; !active {
+		s.mu.Unlock()
+		return // stopped while the dial was in progress
+	}
+	s.active[client] = backend
+	s.mu.Unlock()
 	if tc, ok := backend.(*net.TCPConn); ok {
 		_ = tc.SetKeepAlive(true)
 		_ = tc.SetKeepAlivePeriod(30 * time.Second)

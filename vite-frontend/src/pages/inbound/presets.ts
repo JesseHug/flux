@@ -267,6 +267,7 @@ export interface InboundForm {
   outboundId: string;
   /** Inbound used as dialer-proxy transit node in subscription chain. */
   dialerProxyInboundId?: number;
+  outboundBindIp: string;
   outboundIpStrategy:
     | "auto"
     | "ipv4_only"
@@ -606,6 +607,7 @@ export function emptyForm(
     rateUpMbps: "",
     rateDownMbps: "",
     outboundId: "",
+    outboundBindIp: "",
     outboundIpStrategy: "auto",
     splitRules: [],
     enabled: true,
@@ -761,6 +763,7 @@ export function formFromItem(item: InboundApiItem): InboundForm {
     rateDownMbps: item.rateDownMbps ? String(item.rateDownMbps) : "",
     outboundId: item.outboundId ? String(item.outboundId) : "",
     dialerProxyInboundId: item.dialerProxyInboundId ?? 0,
+    outboundBindIp: item.outboundBindIp || "",
     outboundIpStrategy: item.outboundIpStrategy || "auto",
     splitRules: splitFormFromItem(item),
     enabled: item.enabled,
@@ -1028,6 +1031,7 @@ export function toPayload(form: InboundForm): InboundMutationPayload {
     dialerProxyInboundId: form.dialerProxyInboundId
       ? Number(form.dialerProxyInboundId)
       : 0,
+    outboundBindIp: form.outboundBindIp.trim(),
     outboundIpStrategy: form.outboundIpStrategy,
     splitRules: splitPayload(form.splitRules),
     enabled: form.enabled,

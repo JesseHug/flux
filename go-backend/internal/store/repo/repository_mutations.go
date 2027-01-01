@@ -825,6 +825,16 @@ func (r *Repository) UpdateForward(id int64, name string, tunnelID int64, remote
 		}).Error
 }
 
+// UpdateForwardTarget only changes the managed destination. The other
+// settings, including the pause state, belong to the forward.
+func (r *Repository) UpdateForwardTarget(id int64, addr string, now int64) error {
+	if r == nil || r.db == nil {
+		return errors.New("repository not initialized")
+	}
+	return r.db.Model(&model.Forward{}).Where("id = ?", id).
+		Updates(map[string]any{"remote_addr": addr, "updated_time": now}).Error
+}
+
 func (r *Repository) UpdateForwardOrder(forwardID int64, inx int, now int64) {
 	if r == nil || r.db == nil {
 		return
@@ -1448,7 +1458,7 @@ func (r *Repository) BatchUpdateForwardStatus(ids []int64, status int) (int, int
 	f := 0
 	now := time.Now().UnixMilli()
 	for _, id := range ids {
-		if err := r.db.Model(&model.Forward{}).Where("id = ?", id).Updates(map[string]interface{}{"status": status, "updated_time": now}).Error; err != nil {
+		if err := r.db.Model(&model.Forward{}).Where("id = ?", id).Updates(map[string]interface{}{"status": status, "quota_paused": false, "updated_time": now}).Error; err != nil {
 			f++
 		} else {
 			s++
@@ -1744,4 +1754,52 @@ func advanceByMonths(timestamp int64, months int) int64 {
 	t := time.Unix(timestamp/1000, 0)
 	next := t.AddDate(0, months, 0)
 	return next.UnixMilli()
+}
+
+var nodeTrafficPlanColumns = map[string]bool{
+	"traffic_guard": true, "traffic_paused": true, "traffic_guard_error": true,
+	"traffic_quota_gb": true, "traffic_calc": true, "traffic_reset_day": true,
+	"traffic_adjust_up": true, "traffic_adjust_down": true, "traffic_adjust_period": true,
+	"updated_time": true,
+}
+
+// UpdateNodeColumns updates whitelisted traffic plan / guard columns on a node.
+func (r *Repository) UpdateNodeColumns(id int64, updates map[string]interface{}) error {
+	if r == nil || r.db == nil {
+		return errors.New("repository not initialized")
+	}
+	filtered := make(map[string]interface{}, len(updates))
+	for k, v := range updates {
+		if nodeTrafficPlanColumns[k] {
+			filtered[k] = v
+		}
+	}
+	if len(filtered) == 0 {
+		return nil
+	}
+	return r.db.Model(&model.Node{}).Where("id = ?", id).Updates(filtered).Error
+}
+
+func (r *Repository) ListNodeTrafficPlans() ([]model.Node, error) {
+	if r == nil || r.db == nil {
+		return nil, errors.New("repository not initialized")
+	}
+	var nodes []model.Node
+	err := r.db.Select("id", "traffic_guard", "traffic_paused", "traffic_guard_error",
+		"traffic_quota_gb", "traffic_calc", "traffic_reset_day",
+		"traffic_adjust_up", "traffic_adjust_down", "traffic_adjust_period").Find(&nodes).Error
+	return nodes, err
+}
+
+func (r *Repository) ListTrafficGuardNodes() ([]model.Node, error) {
+	if r == nil || r.db == nil {
+		return nil, errors.New("repository not initialized")
+	}
+	var rows []model.Node
+	err := r.db.Select("id", "traffic_guard", "traffic_paused", "traffic_guard_error",
+		"traffic_quota_gb", "traffic_calc", "traffic_reset_day",
+		"traffic_adjust_up", "traffic_adjust_down", "traffic_adjust_period").
+		Where("is_remote = 0 AND (forward_mode IS NULL OR forward_mode NOT IN (?, ?)) AND (traffic_guard = ? OR traffic_paused = ? OR traffic_guard_error <> '')", "nftables", "lite", true, true).
+		Find(&rows).Error
+	return rows, err
 }

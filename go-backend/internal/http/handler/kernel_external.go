@@ -316,13 +316,10 @@ func (h *Handler) inboundExternalUpdate(w http.ResponseWriter, r *http.Request) 
 	if oldName != name {
 		h.syncSubscriptionInboundRename(oldName, name, false, false)
 	}
-	// Relay forwards dial the stored address; point them at the new one.
-	if problems := h.retargetRelays(row); len(problems) > 0 {
-		response.WriteJSON(w, response.R{Code: 0, Msg: "已保存，但部分中转更新失败: " + strings.Join(problems, "；"), TS: row.UpdatedTime})
-		return
-	}
-	// So do kernels chained through the node.
-	if warnings := h.applyChainReferrers(row.ID); len(warnings) > 0 {
+	// Both relay forwards and chained kernels dial the stored address.
+	warnings := h.retargetRelays(row)
+	warnings = append(warnings, h.applyChainReferrers(row.ID)...)
+	if len(warnings) > 0 {
 		response.WriteJSON(w, response.R{Code: 0, Msg: "已保存，但" + strings.Join(warnings, "；"), TS: row.UpdatedTime})
 		return
 	}
@@ -354,32 +351,32 @@ func (h *Handler) retargetRelays(row *model.NodeInbound) []string {
 		if !rel.ForwardExists || rel.Managed != 1 {
 			continue
 		}
-		fwd, err := h.getForwardRecord(rel.ForwardID)
-		if err != nil || fwd == nil {
-			continue
-		}
-		tunnel, err := h.getTunnelRecord(fwd.TunnelID)
-		if err != nil || tunnel == nil {
-			continue
-		}
+		tunnel := &tunnelRecord{ID: rel.TunnelID, Type: rel.TunnelType}
 		target, err := h.relayTarget(row, tunnel)
 		if err != nil {
 			problems = append(problems, rel.Name+": "+err.Error())
 			continue
 		}
-		if target == fwd.RemoteAddr {
+		if target == rel.RemoteAddr {
 			continue
 		}
-		if err := h.repo.UpdateForward(fwd.ID, fwd.Name, fwd.TunnelID, target, fwd.Strategy, time.Now().UnixMilli(),
-			fwd.SpeedID, fwd.MaxConn, fwd.IPMaxConn, fwd.IPSpeedID, 0, fwd.ProxyProtocolReceive, fwd.ProxyProtocolSend); err != nil {
+		if err := h.repo.UpdateForwardTarget(rel.ForwardID, target, time.Now().UnixMilli()); err != nil {
 			problems = append(problems, rel.Name+": "+err.Error())
 			continue
 		}
-		updated, err := h.getForwardRecord(fwd.ID)
-		if err != nil || updated == nil {
+		updated, err := h.getForwardRecord(rel.ForwardID)
+		if err != nil {
+			problems = append(problems, rel.Name+": "+err.Error())
 			continue
 		}
-		if err := h.syncForwardServices(updated, "UpdateService", true); err != nil {
+		if updated == nil {
+			continue
+		}
+		warnings, err := h.syncForwardServicesWithWarnings(updated, "UpdateService", true)
+		for _, warning := range warnings {
+			problems = append(problems, rel.Name+": "+warning)
+		}
+		if err != nil {
 			problems = append(problems, rel.Name+": "+err.Error())
 		}
 	}

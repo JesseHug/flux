@@ -25,6 +25,11 @@ export const NODE_NOTIFY_EVENTS = [
     description: "Xray / sing-box / Snell 报错时提醒",
   },
   {
+    key: "traffic_guard",
+    label: "服务器流量保护",
+    description: "超额暂停、解除保护或下发失败时提醒",
+  },
+  {
     key: "node_expiry",
     label: "服务器即将到期",
     description: "到期前 3 天提醒一次",

@@ -142,6 +142,12 @@ func (r *Repository) ListNodes() ([]map[string]interface{}, error) {
 			"notifyEvents":            n.NotifyEvents,
 			"nftError":                n.NftError,
 			"statsCapable":            n.StatsCapable == 1,
+			"trafficGuard":            n.TrafficGuard,
+			"trafficPaused":           n.TrafficPaused,
+			"trafficGuardError":       n.TrafficGuardError,
+			"trafficQuotaGb":          n.TrafficQuotaGB,
+			"trafficCalc":             n.TrafficCalc,
+			"trafficResetDay":         n.TrafficResetDay,
 		})
 	}
 	return items, nil

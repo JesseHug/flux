@@ -186,6 +186,12 @@ export default function NodePage({
     udpListenAddr: "[::]",
     interfaceName: "",
     extraIPs: "",
+    trafficQuotaGb: "",
+    trafficGuard: false,
+    trafficCalc: "",
+    trafficResetDay: "",
+    correctUpGb: "",
+    correctDownGb: "",
     forwardMode: "agent",
     sshHost: "",
     sshPort: "22",
@@ -570,6 +576,15 @@ export default function NodePage({
       newErrors.port = portValidation.error || "端口格式错误";
     }
 
+    if (form.trafficGuard && !(Number(form.trafficQuotaGb) > 0)) {
+      newErrors.trafficQuotaGb = "开启超额自动暂停前请填写每月额度";
+    }
+    const resetDay = Number(form.trafficResetDay || 1);
+
+    if (!Number.isInteger(resetDay) || resetDay < 1 || resetDay > 31) {
+      newErrors.trafficResetDay = "重置日应在 1 到 31 之间";
+    }
+
     if (form.forwardMode === "nftables") {
       if (!form.sshHost.trim()) {
         newErrors.sshHost = "请输入 SSH 主机";
@@ -639,6 +654,12 @@ export default function NodePage({
       udpListenAddr: node.udpListenAddr || "[::]",
       interfaceName: (node as any).interfaceName || "",
       extraIPs: node.extraIPs || "",
+      trafficQuotaGb: node.trafficQuotaGb ? String(node.trafficQuotaGb) : "",
+      trafficGuard: Boolean(node.trafficGuard),
+      trafficCalc: node.trafficCalc || "",
+      trafficResetDay: node.trafficResetDay ? String(node.trafficResetDay) : "",
+      correctUpGb: "",
+      correctDownGb: "",
       forwardMode:
         node.forwardMode === "nftables"
           ? "nftables"
@@ -907,7 +928,18 @@ export default function NodePage({
 
     try {
       const apiCall = isEdit ? updateNode : createNode;
-      const { serverHost, ...rest } = form;
+      const { serverHost, correctUpGb, correctDownGb, ...rest } = form;
+      const trafficCorrection =
+        isEdit && (correctUpGb.trim() !== "" || correctDownGb.trim() !== "")
+          ? {
+              ...(correctUpGb.trim() !== ""
+                ? { upGb: Number(correctUpGb) }
+                : {}),
+              ...(correctDownGb.trim() !== ""
+                ? { downGb: Number(correctDownGb) }
+                : {}),
+            }
+          : undefined;
       const sshConfig =
         form.forwardMode === "nftables"
           ? {
@@ -933,6 +965,11 @@ export default function NodePage({
         expiryTime: form.expiryTime,
         renewalCycle: form.renewalCycle,
         extraIPs: form.extraIPs,
+        trafficQuotaGb: Number(form.trafficQuotaGb) || 0,
+        trafficGuard: form.trafficGuard,
+        trafficCalc: form.trafficCalc,
+        trafficResetDay: Number(form.trafficResetDay) || 0,
+        ...(trafficCorrection ? { trafficCorrection } : {}),
         forwardMode: form.forwardMode,
         sshConfig,
         serverIp:
@@ -945,7 +982,12 @@ export default function NodePage({
       const res = await apiCall(data);
 
       if (res.code === 0) {
-        toast.success(isEdit ? "更新成功" : "创建成功");
+        if (res.msg?.startsWith("已保存，但")) toast.error(res.msg);
+        else toast.success(isEdit ? "更新成功" : "创建成功");
+        if (isEdit) {
+          void loadMonthTraffic();
+          void loadNodes();
+        }
         setDialogVisible(false);
 
         if (isEdit) {
@@ -966,6 +1008,11 @@ export default function NodePage({
                       "",
                     serverIpV4: form.serverIpV4,
                     serverIpV6: form.serverIpV6,
+                    extraIPs: form.extraIPs,
+                    trafficQuotaGb: Number(form.trafficQuotaGb) || 0,
+                    trafficGuard: form.trafficGuard,
+                    trafficCalc: form.trafficCalc,
+                    trafficResetDay: Number(form.trafficResetDay) || 0,
                     port: form.port,
                     tcpListenAddr: form.tcpListenAddr,
                     udpListenAddr: form.udpListenAddr,
@@ -1009,6 +1056,12 @@ export default function NodePage({
       udpListenAddr: "[::]",
       interfaceName: "",
       extraIPs: "",
+      trafficQuotaGb: "",
+      trafficGuard: false,
+      trafficCalc: "",
+      trafficResetDay: "",
+      correctUpGb: "",
+      correctDownGb: "",
       forwardMode: "agent",
       sshHost: "",
       sshPort: "22",

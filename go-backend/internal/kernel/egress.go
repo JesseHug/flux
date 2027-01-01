@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/netip"
 	"strings"
 )
 
@@ -33,10 +34,34 @@ func NormalizeOutboundIPStrategy(kernelType, strategy string) (string, error) {
 	return strategy, nil
 }
 
+// DirectIPPolicy confines an explicit source address to matching direct
+// sockets. A chained proxy still uses the original next-hop policy.
+func DirectIPPolicy(kernelType, strategy, bind string) (string, error) {
+	policy, err := NormalizeOutboundIPStrategy(kernelType, strategy)
+	if err != nil || bind == "" {
+		return policy, err
+	}
+	if kernelType != TypeXray && kernelType != TypeSingbox {
+		return "", fmt.Errorf("指定出口 IP 仅支持 Xray 和 sing-box")
+	}
+	addr, err := netip.ParseAddr(bind)
+	if err != nil || addr.Zone() != "" || addr.Is4In6() || !addr.IsGlobalUnicast() {
+		return "", fmt.Errorf("出口 IP 请填写本机可用的 IPv4 或 IPv6 单播地址")
+	}
+	family := OutboundIPv4Only
+	if addr.Is6() {
+		family = OutboundIPv6Only
+	}
+	if policy != OutboundIPAuto && policy != family {
+		return "", fmt.Errorf("出口 IP 与出站策略冲突，请选择自动或匹配的单栈策略")
+	}
+	return family, nil
+}
+
 // Extra JSON may customize an inbound, but changing its routing identity or
 // detouring into another inbound would bypass an inbound-scoped IP policy.
-func ValidateOutboundIPExtra(kernelType, strategy string, extra json.RawMessage) error {
-	policy, err := NormalizeOutboundIPStrategy(kernelType, strategy)
+func ValidateOutboundIPExtra(kernelType, strategy string, extra json.RawMessage, bind string) error {
+	policy, err := DirectIPPolicy(kernelType, strategy, bind)
 	if err != nil {
 		return err
 	}
@@ -68,12 +93,14 @@ func ValidateOutboundIPExtra(kernelType, strategy string, extra json.RawMessage)
 // intact and automatic inbounds keep using the original shared outbounds.
 func applyOutboundIPPolicies(kernelType string, cfg obj, inbounds []Inbound, preferGoDNS bool) error {
 	var restricted []Inbound
+	directOnly := map[int64]bool{}
 	for _, in := range inbounds {
-		strategy, err := NormalizeOutboundIPStrategy(kernelType, in.OutboundIPStrategy)
+		strategy, err := DirectIPPolicy(kernelType, in.OutboundIPStrategy, in.OutboundBindIP)
 		if err != nil {
 			return err
 		}
 		if strategy != OutboundIPAuto {
+			directOnly[in.ID] = in.OutboundBindIP != "" && (in.OutboundIPStrategy == "" || in.OutboundIPStrategy == OutboundIPAuto)
 			in.OutboundIPStrategy = strategy
 			restricted = append(restricted, in)
 		}
@@ -213,7 +240,7 @@ func applyOutboundIPPolicies(kernelType string, cfg obj, inbounds []Inbound, pre
 		}
 		// Chain/split proxy outbounds are already unique to this inbound.
 		for tag, ob := range byTag {
-			if tag == chainTag(in) || strings.HasPrefix(tag, chainTag(in)+"-") {
+			if !directOnly[in.ID] && (tag == chainTag(in) || strings.HasPrefix(tag, chainTag(in)+"-")) {
 				if err := patch(ob); err != nil {
 					unreachable[tag] = true
 				}
@@ -238,6 +265,13 @@ func applyOutboundIPPolicies(kernelType string, cfg obj, inbounds []Inbound, pre
 			tag := tagPrefix + in.Tag() + "-" + sourceTag
 			copy["tag"] = tag
 			_ = patch(copy) // A direct outbound contains no upstream server.
+			if in.OutboundBindIP != "" {
+				if kernelType == TypeXray {
+					copy["sendThrough"] = in.OutboundBindIP
+				} else {
+					copy[bindKey] = in.OutboundBindIP
+				}
+			}
 			outbounds = append(outbounds, copy)
 			clones[sourceTag] = tag
 			return tag

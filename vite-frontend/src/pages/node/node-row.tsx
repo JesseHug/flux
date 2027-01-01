@@ -12,6 +12,22 @@ import { useThemeContext } from "@/themes/context";
 import { useStardewEnv } from "@/themes/stardew/env-context";
 import { StardewCabin } from "@/themes/stardew/components/stardew-cabin";
 
+export function TrafficGuardBadge({ node }: { node: Node }) {
+  if (!node.trafficGuardError && !node.trafficPaused) return null;
+
+  return (
+    <span className="shrink-0" title={node.trafficGuardError || undefined}>
+      <Chip
+        color={node.trafficGuardError ? "warning" : "danger"}
+        size="sm"
+        variant="flat"
+      >
+        {node.trafficGuardError ? "流量保护待同步" : "超额已暂停"}
+      </Chip>
+    </span>
+  );
+}
+
 export interface NodeRowActions {
   toggleSelect: (id: number) => void;
   setSheetNodeId: (id: number) => void;
@@ -72,6 +88,7 @@ const NodeRowContent = memo(function NodeRowContent({
     <ListRow
       badges={
         <>
+          <TrafficGuardBadge node={node} />
           {isRemoteNode && (
             <Chip className="shrink-0" size="sm" variant="flat">
               远程

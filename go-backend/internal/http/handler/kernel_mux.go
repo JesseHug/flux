@@ -805,6 +805,16 @@ func (h *Handler) reconcilePolledNodePortMux(nodeID int64, mux *model.NodePortMu
 			return
 		}
 		if reported.ConfigHash != mux.ConfigHash || !reported.Running {
+			// The guard intentionally stopped this listener. Its release will
+			// reapply the current mux configuration.
+			if !reported.Running {
+				if node, err := h.repo.GetNodeByID(nodeID); err == nil && node != nil && node.TrafficPaused {
+					if mux.Status != kernelStatusStopped {
+						_ = h.repo.UpdateNodePortMuxFields(nodeID, map[string]interface{}{"status": kernelStatusStopped, "last_error": "", "updated_time": now})
+					}
+					return
+				}
+			}
 			if mux.AppliedHash == mux.ConfigHash && mux.ConfigHash != "" {
 				go func() {
 					if err := h.applyNodePortMux(nodeID); err != nil {

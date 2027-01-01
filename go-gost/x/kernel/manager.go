@@ -33,14 +33,15 @@ type instance struct {
 type Manager struct {
 	baseDir string
 
-	applyMu     sync.Mutex
-	mu          sync.Mutex
-	restoreOnce sync.Once
-	liteMode    bool
-	instances   map[string]*instance
-	nft         *nftCounters
-	onlineIPs   *onlineIPTracker
-	mux         *sniMux
+	applyMu       sync.Mutex
+	trafficPaused bool // guarded by applyMu, independent of req.Enabled
+	mu            sync.Mutex
+	restoreOnce   sync.Once
+	liteMode      bool
+	instances     map[string]*instance
+	nft           *nftCounters
+	onlineIPs     *onlineIPTracker
+	mux           *sniMux
 	// lastNftErr is the last nftables sync failure logged (guarded by mu).
 	lastNftErr string
 
@@ -152,6 +153,11 @@ func (m *Manager) restoreMux() {
 	if !cfg.Enabled {
 		return
 	}
+	m.applyMu.Lock()
+	defer m.applyMu.Unlock()
+	if m.trafficPaused {
+		return
+	}
 	if _, err := m.mux.apply(cfg); err != nil {
 		fmt.Printf("⚠️ 恢复端口复用失败: %v\n", err)
 	}
@@ -175,9 +181,19 @@ func (m *Manager) persistMux(cfg MuxConfig) {
 // ApplyMux starts, hot-reloads, or stops the node's TCP SNI multiplexer and
 // persists the configuration so it survives agent restarts.
 func (m *Manager) ApplyMux(cfg MuxConfig) (MuxState, error) {
-	st, err := m.mux.apply(cfg)
+	m.applyMu.Lock()
+	defer m.applyMu.Unlock()
+	effective := cfg
+	if m.trafficPaused {
+		effective.Enabled = false
+	}
+	st, err := m.mux.apply(effective)
 	if err == nil {
-		m.persistMux(m.mux.config())
+		if m.trafficPaused {
+			m.persistMux(cfg)
+		} else {
+			m.persistMux(m.mux.config())
+		}
 	}
 	return st, err
 }
@@ -364,11 +380,12 @@ func (m *Manager) Apply(req ApplyRequest) (State, error) {
 	statsAddr := inst.statsAddr
 	m.mu.Unlock()
 
-	if !req.Enabled || changed || !running {
+	enabled := req.Enabled && !m.trafficPaused
+	if !enabled || changed || !running {
 		m.stopProcesses(inst)
 	}
 	filesToWrite := req.Files
-	if !req.Enabled {
+	if !enabled {
 		statsAddr = ""
 	} else if changed || !running || statsAddr == "" {
 		statsAddr, filesToWrite = resolveStatsAddr(req, filesToWrite)
@@ -404,14 +421,14 @@ func (m *Manager) Apply(req ApplyRequest) (State, error) {
 		m.persist()
 		return m.state(req.Type, false), err
 	}
-	if req.Enabled && (changed || !running) {
+	if enabled && (changed || !running) {
 		m.startProcesses(inst)
 		time.Sleep(startupProbeIn)
 	}
 	m.startStatsCollector()
 
 	var failure error
-	if req.Enabled && !m.state(req.Type, false).Running {
+	if enabled && !m.state(req.Type, false).Running {
 		failed := lastLines(inst.logs, 5)
 		failure = fmt.Errorf("内核启动失败: %s", failed)
 		if running && prev.req.Enabled {
@@ -621,6 +638,9 @@ func (m *Manager) Control(kernelType, action string) (State, error) {
 		inst.req.Enabled = false
 		m.mu.Unlock()
 	case "start", "restart":
+		if m.trafficPaused {
+			return m.state(kernelType, false), fmt.Errorf("服务器流量保护中")
+		}
 		m.stopProcesses(inst)
 		m.mu.Lock()
 		inst.req.Enabled = true
@@ -748,6 +768,17 @@ func (m *Manager) Uninstall() error {
 	m.Shutdown()
 	_ = os.Remove(m.statsPath())
 	return m.nft.removeTables()
+}
+
+// SetTrafficPaused never edits the desired configuration. On release the
+// panel applies the latest enabled kernels and mux, including offline edits.
+func (m *Manager) SetTrafficPaused(paused bool) {
+	m.applyMu.Lock()
+	defer m.applyMu.Unlock()
+	m.trafficPaused = paused
+	if paused {
+		m.Shutdown()
+	}
 }
 
 func (m *Manager) Shutdown() {

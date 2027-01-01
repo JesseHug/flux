@@ -80,6 +80,9 @@ func (p *program) Start() (err error) {
 		os.Exit(0)
 	}
 
+	if err := socket.LoadTrafficPause(); err != nil {
+		return err
+	}
 	skipped, err := loader.LoadStartup(cfg)
 	if err != nil {
 		return err

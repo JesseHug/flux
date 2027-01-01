@@ -25,9 +25,10 @@ func (h *Handler) StartBackgroundJobs() {
 	h.jobsCancel = cancel
 	h.jobsCtx = ctx
 	h.jobsStarted = true
-	h.jobsWG.Add(18)
+	h.jobsWG.Add(19)
 	h.jobsMu.Unlock()
 
+	go h.runTrafficGuards(ctx)
 	go h.runHourlyStatsLoop(ctx)
 	go h.runDailyMaintenanceLoop(ctx)
 	go h.runQuotaControlLoop(ctx)
@@ -300,6 +301,25 @@ func (h *Handler) runResetAndExpiryJob(now time.Time) {
 func (h *Handler) resetMonthlyFlow(now time.Time) {
 	if err := h.repo.RollMonthlyFlows(now); err != nil {
 		log.Printf("monthly flow reset failed: %v", err)
+		return
+	}
+	users, err := h.repo.ListUsersWithQuotaPausedForwards()
+	if err != nil {
+		log.Printf("list quota-paused forwards failed: %v", err)
+		return
+	}
+	nowMs := now.UnixMilli()
+	for i := range users {
+		u := &users[i]
+		if u.ExpTime > 0 && u.ExpTime <= nowMs {
+			continue
+		}
+		if flowLimitBytes(u.Flow, u.FlowMiB) <= u.InFlow+u.OutFlow {
+			continue
+		}
+		h.quotaControlMu.Lock()
+		h.resumeQuotaPausedForwards(u.ID, nowMs)
+		h.quotaControlMu.Unlock()
 	}
 }
 
@@ -312,7 +332,7 @@ func (h *Handler) disableExpiredUsers(nowMs int64) {
 	for _, userID := range userIDs {
 		forwards, err := h.listActiveForwardsByUser(userID)
 		if err == nil {
-			h.pauseForwardRecords(forwards, nowMs)
+			h.pauseForwardRecords(forwards, false, nowMs)
 		}
 		_ = h.repo.DisableUser(userID)
 	}
@@ -327,7 +347,7 @@ func (h *Handler) disableExpiredUserTunnels(nowMs int64) {
 	for _, item := range items {
 		forwards, err := h.listActiveForwardsByUserTunnel(item.UserID, item.TunnelID)
 		if err == nil {
-			h.pauseForwardRecords(forwards, nowMs)
+			h.pauseForwardRecords(forwards, false, nowMs)
 		}
 		_ = h.repo.DisableUserTunnel(item.ID)
 	}

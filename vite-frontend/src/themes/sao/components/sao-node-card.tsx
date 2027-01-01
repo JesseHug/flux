@@ -1,4 +1,3 @@
-import type { NodeRowActions } from "@/pages/node/node-row";
 import type { Node } from "@/pages/node/types";
 
 import { memo } from "react";
@@ -13,6 +12,7 @@ import {
 
 import { SaoMetricBar } from "./sao-metric-bar";
 
+import { TrafficGuardBadge, type NodeRowActions } from "@/pages/node/node-row";
 import { Checkbox } from "@/shadcn-bridge/heroui/checkbox";
 import { getConnectionStatusMeta } from "@/pages/node/display";
 import { formatUptime } from "@/pages/node/format";
@@ -132,9 +132,12 @@ export const SaoNodeCard = memo(function SaoNodeCard({
                   title={getConnectionStatusMeta(node.connectionStatus).text}
                 />
                 <div className="min-w-0">
-                  <h3 className="truncate text-[15px] font-bold tracking-tight text-[var(--sao-text-primary)]">
-                    {node.name}
-                  </h3>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h3 className="truncate text-[15px] font-bold tracking-tight text-[var(--sao-text-primary)]">
+                      {node.name}
+                    </h3>
+                    <TrafficGuardBadge node={node} />
+                  </div>
                   <p className="truncate text-[11px] tabular-nums text-[var(--sao-text-tertiary)]">
                     {[
                       address,

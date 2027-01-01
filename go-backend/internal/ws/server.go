@@ -330,6 +330,10 @@ func (s *Server) handleNode(w http.ResponseWriter, r *http.Request, nodeID int64
 	s.mu.Unlock()
 
 	_ = s.repo.UpdateNodeOnline(nodeID, 1, version, httpVal, tlsVal, socksVal)
+	// A restored panel backup may predate the agent's persistent pause.
+	if r.URL.Query().Get("trafficPaused") == "1" {
+		_ = s.repo.UpdateNodeColumns(nodeID, map[string]any{"traffic_paused": true})
+	}
 	s.broadcastStatus(nodeID, 1)
 
 	s.mu.RLock()
