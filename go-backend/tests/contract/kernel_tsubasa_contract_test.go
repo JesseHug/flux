@@ -135,8 +135,15 @@ func TestKernelTsubasaLifecycleAndSubscriptionContract(t *testing.T) {
 	clashReq := httptest.NewRequest(http.MethodGet, "/api/v1/open_api/sub/"+token+"?format=clash", nil)
 	clashRec := httptest.NewRecorder()
 	router.ServeHTTP(clashRec, clashReq)
-	if clashRec.Code != http.StatusOK || strings.Contains(clashRec.Body.String(), "tsub-1") {
-		t.Fatalf("clash sub must filter out tsubasa: %s", clashRec.Body.String())
+	if clashRec.Code != http.StatusOK || !strings.Contains(clashRec.Body.String(), `type: "tsubasa"`) || !strings.Contains(clashRec.Body.String(), "tsub-1") {
+		t.Fatalf("clash sub must export tsubasa: %s", clashRec.Body.String())
+	}
+
+	stashReq := httptest.NewRequest(http.MethodGet, "/api/v1/open_api/sub/"+token+"?format=stash", nil)
+	stashRec := httptest.NewRecorder()
+	router.ServeHTTP(stashRec, stashReq)
+	if stashRec.Code != http.StatusOK || strings.Contains(stashRec.Body.String(), "tsub-1") {
+		t.Fatalf("stash sub must filter out tsubasa: %s", stashRec.Body.String())
 	}
 
 	// 6. External import of tsubasa:// link works.

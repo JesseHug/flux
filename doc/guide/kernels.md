@@ -74,7 +74,7 @@ Tsubasa（[`AFK-in-RL/tsubasa`](https://github.com/AFK-in-RL/tsubasa)）是面�
 - **运行环境要求**：Linux `amd64` / `arm64`，需要 `root` / `CAP_NET_ADMIN` 权限与 `/dev/net/tun` 设备，不支持轻量模式（`lite`）和未开启 TUN 的无特权容器；安装与下发需要节点 Agent **`4.0.0` 或更新**。
 - **防火墙与 NAT**：面板始终以 `gateway = true`、`firewall = false` 启动 `tsubasa-tun`，避免其接管宿主机全部空闲 UDP 端口并与面板 `nftables` 规则冲突。
 - **多用户与计费**：每个入站生成独立的 `tsubasa-<id>.toml` 与 `tsubasa-<id>-peers.toml`（含 `[default]` 默认账号与最多 63 个订阅用户，共 64 个 peer）。增删订阅用户时，Agent 通过 Unix Socket `POST /v1/reload` 零断流热重载，并通过 `GET /v1/users` 精确统计每用户的上下行流量。
-- **客户端与订阅**：支持 `UDP` 与 `UDP + Fake-TCP (auto)` 传输、默认混淆（`obfs=tls`）或 QUIC 浏览器伪装（`look=quic`）。使用 `yamabiko` UA 拉取订阅或指定 `?format=tsubasa` 会导出 `tsubasa://` 明文列表；Base64 通用订阅与外部导入也支持 `tsubasa://`，而 Clash / Stash / sing-box / Shadowrocket / Loon / Quantumult X / Surge 会自动过滤跳过。
+- **客户端与订阅**：支持 `UDP` 与 `UDP + Fake-TCP (auto)` 传输、默认混淆（`obfs=tls`）或 QUIC 浏览器伪装（`look=quic`）。使用 `yamabiko` UA 拉取订阅或指定 `?format=tsubasa` 会导出 `tsubasa://` 明文列表；Clash / Mihomo 订阅（`?format=clash`）导出 `type: tsubasa`（需 Mihomo Alpha 或 Bettbox `v1.20.7+`，仅走 UDP）；Base64 通用订阅与外部导入也支持 `tsubasa://`；而 Stash / sing-box / Shadowrocket / Loon / Quantumult X / Surge 会自动过滤跳过。
 
 ## Snell 用哪个内核
 

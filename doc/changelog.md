@@ -4,6 +4,13 @@
 
 完整的提交记录见 [GitHub Releases](https://github.com/JesseHug/flux/releases)。
 
+## 4.0.2
+
+2027-01-02
+
+- **Clash / Mihomo 订阅支持导出 Tsubasa 节点**：`?format=clash` 与外部导入的 Tsubasa 节点现按 Mihomo Alpha `TsubasaOption` 规范导出 `type: tsubasa`（含 `fec`、`obfs`、`look: quic` / `hello: browser` / `look-name`、`max-rate`、`also`），适配 Bettbox `v1.20.7+` 及 Mihomo Alpha 客户端（仅走 UDP，自动跳过含 `via` 或纯 `faketcp` 的导入节点）；Stash / Shadowrocket / sing-box / Surge / Loon / Quantumult X 仍自动过滤跳过
+- **升级**：只需升级面板（节点 Agent 无需升级）
+
 ## 4.0.1
 
 2027-01-01

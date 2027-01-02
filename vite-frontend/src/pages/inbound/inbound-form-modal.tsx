@@ -1770,9 +1770,11 @@ export function InboundFormModal({
                           /dev/net/tun
                           设备（不支持轻量模式与无特权容器）；最多支持 63
                           个订阅用户（含默认账号共 64 个），通过 Unix Socket
-                          实现零断流热重载与精确用户流量计费。订阅通过 yamabiko
-                          客户端或 ?format=tsubasa
-                          导出，其他代理客户端会自动跳过。
+                          实现零断流热重载与精确用户流量计费。订阅支持 yamabiko
+                          客户端（?format=tsubasa）、Base64 与 Clash / Mihomo
+                          导出（需 Mihomo Alpha 或 Bettbox v1.20.7+，仅走
+                          UDP）；Stash / sing-box / Surge / Shadowrocket / Loon
+                          / Quantumult X 会自动跳过。
                         </p>
                       </div>
                     )}

@@ -208,12 +208,16 @@ func proxyURI(e Endpoint) (string, bool) {
 		if look := p.str("look"); look != "" {
 			q.Set("look", look)
 			setIf(q, "hello", p.str("hello"))
-			setIf(q, "sni", p.str("sni"))
-		} else if obfs := p.str("obfs"); obfs != "" {
+			setIf(q, "sni", firstNonEmptyString(p.str("sni"), p.str("look-name")))
+		} else if obfs := strings.ToLower(p.str("obfs")); obfs == "true" || obfs == "tls" || p.flag("obfs") {
+			q.Set("obfs", "tls")
+		} else if obfs != "" && obfs != "false" && obfs != "none" {
 			q.Set("obfs", obfs)
 		}
 		setIf(q, "ip", p.str("ip"))
-		setIf(q, "also", p.str("also"))
+		if also := p.strs("also"); len(also) > 0 {
+			q.Set("also", strings.Join(also, ","))
+		}
 		setIf(q, "ports", p.str("ports"))
 		setIf(q, "via", p.str("via"))
 		u.RawQuery = q.Encode()
@@ -326,7 +330,7 @@ func ssPluginString(p Proxy) string {
 func proxyClash(e Endpoint) (yamlNode, bool) {
 	p := e.Proxy.forEndpoint(e)
 	if p.Type() == "tsubasa" {
-		return nil, false
+		return proxyTsubasaClash(e, p)
 	}
 	if p.network() == "xhttp" && p.Type() != "vless" {
 		// Mihomo only implements XHTTP transport on VLESS.
@@ -375,6 +379,54 @@ func proxyClash(e Endpoint) (yamlNode, bool) {
 	sort.Strings(keys)
 	for _, k := range keys {
 		node = append(node, yamlField{k, p[k]})
+	}
+	return node, true
+}
+
+func proxyTsubasaClash(e Endpoint, p Proxy) (yamlNode, bool) {
+	if p.str("via") != "" || strings.EqualFold(p.str("transport"), "faketcp") {
+		return nil, false
+	}
+	look := strings.ToLower(p.str("look"))
+	if look != "" && look != "quic" {
+		return nil, false
+	}
+	node := yamlNode{
+		{"name", e.Name},
+		{"type", "tsubasa"},
+		{"server", p.str("server")},
+		{"port", e.Port},
+		{"password", p.str("password")},
+		{"udp", true},
+	}
+	if p.flag("fec") {
+		node = append(node, yamlField{"fec", true})
+	}
+	if ports := p.str("ports"); ports != "" {
+		node = append(node, yamlField{"ports", ports})
+	}
+	if maxRate := p.str("max-rate"); maxRate != "" {
+		node = append(node, yamlField{"max-rate", maxRate})
+	}
+	if also := p.strs("also"); len(also) > 0 {
+		node = append(node, yamlField{"also", also})
+	}
+	if look == "quic" {
+		node = append(node, yamlField{"look", "quic"})
+		if hello := strings.ToLower(p.str("hello")); hello != "" {
+			node = append(node, yamlField{"hello", hello})
+		}
+		if sni := firstNonEmptyString(p.str("look-name"), p.str("sni")); sni != "" {
+			node = append(node, yamlField{"look-name", sni})
+		}
+	} else {
+		obfsVal := strings.ToLower(p.str("obfs"))
+		if p.flag("obfs") || obfsVal == "tls" {
+			node = append(node, yamlField{"obfs", true})
+			if prefix := p.str("obfs-prefix"); prefix != "" {
+				node = append(node, yamlField{"obfs-prefix", prefix})
+			}
+		}
 	}
 	return node, true
 }

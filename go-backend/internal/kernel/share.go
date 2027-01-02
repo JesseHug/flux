@@ -390,13 +390,15 @@ func ClashProxy(e Endpoint) (yamlNode, bool) {
 		return proxyClash(e)
 	}
 	in := e.Inbound
-	if in.Protocol == ProtocolNaive || in.Protocol == ProtocolTsubasa || (in.Transport.Type == TransportXHTTP && in.Protocol != ProtocolVLESS) {
-		// Mihomo has no NaïveProxy or Tsubasa client and only implements XHTTP on VLESS.
+	if in.Protocol == ProtocolNaive || (in.Transport.Type == TransportXHTTP && in.Protocol != ProtocolVLESS) {
+		// Mihomo has no NaïveProxy client and only implements XHTTP on VLESS.
 		return nil, false
 	}
 	switch in.Protocol {
 	case ProtocolHysteria2, ProtocolTUIC, ProtocolAnyTLS:
 		return clashQUICFamily(e), true
+	case ProtocolTsubasa:
+		return clashTsubasa(e), true
 	}
 	p := yamlNode{
 		{"name", e.Name},
@@ -1023,7 +1025,43 @@ func Subscription(format string, endpoints []Endpoint, opts SubOptions) (string,
 
 // stashSkips lists Mihomo-only proxy features Stash does not support.
 func stashSkips(p Proxy) bool {
-	return p.network() == "xhttp" || (p.Type() == "snell" && p.num("version") > 3)
+	return p.Type() == "tsubasa" || p.network() == "xhttp" || (p.Type() == "snell" && p.num("version") > 3)
+}
+
+func clashTsubasa(e Endpoint) yamlNode {
+	s := e.Inbound.Settings
+	p := yamlNode{
+		{"name", e.Name},
+		{"type", "tsubasa"},
+		{"server", strings.Trim(e.Host, "[]")},
+		{"port", e.Port},
+		{"password", s.Password},
+		{"udp", true},
+		{"fec", true},
+	}
+	if s.TsubasaLook == "quic" {
+		p = append(p, yamlField{"look", "quic"}, yamlField{"hello", "browser"})
+		if sni := tsubasaClientSNI(s); sni != "" {
+			p = append(p, yamlField{"look-name", sni})
+		}
+	} else {
+		p = append(p, yamlField{"obfs", true})
+	}
+	if s.TsubasaMaxRate != "" {
+		p = append(p, yamlField{"max-rate", s.TsubasaMaxRate})
+	}
+	if s.TsubasaAlso != "" {
+		var also []string
+		for _, item := range strings.Split(s.TsubasaAlso, ",") {
+			if trimmed := strings.TrimSpace(item); trimmed != "" {
+				also = append(also, trimmed)
+			}
+		}
+		if len(also) > 0 {
+			p = append(p, yamlField{"also", also})
+		}
+	}
+	return p
 }
 
 // stash writes rule sets as YAML and leaves out the Mihomo-only DNS and

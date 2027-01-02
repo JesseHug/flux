@@ -441,6 +441,19 @@ func writePeerSection(b *strings.Builder, name, password string, ips []string) {
 	fmt.Fprintf(b, "ips = [%s]\n", strings.Join(quoted, ", "))
 }
 
+// tsubasaClientSNI resolves the SNI sent by yamabiko / Mihomo clients.
+func tsubasaClientSNI(s Settings) string {
+	if s.TsubasaSNI != "" {
+		return s.TsubasaSNI
+	}
+	if s.TsubasaLookSite != "" {
+		if siteHost, _, err := net.SplitHostPort(s.TsubasaLookSite); err == nil && strings.Contains(siteHost, ".") && net.ParseIP(siteHost) == nil {
+			return siteHost
+		}
+	}
+	return ""
+}
+
 // buildTsubasaURI renders the exact tsubasa:// share link understood by yamabiko.
 func buildTsubasaURI(e Endpoint) string {
 	in := e.Inbound
@@ -460,13 +473,7 @@ func buildTsubasaURI(e Endpoint) string {
 	if s.TsubasaLook != "" {
 		q.Set("look", s.TsubasaLook)
 		q.Set("hello", "browser")
-		sni := s.TsubasaSNI
-		if sni == "" && s.TsubasaLookSite != "" {
-			if siteHost, _, err := net.SplitHostPort(s.TsubasaLookSite); err == nil && strings.Contains(siteHost, ".") && net.ParseIP(siteHost) == nil {
-				sni = siteHost
-			}
-		}
-		if sni != "" {
+		if sni := tsubasaClientSNI(s); sni != "" {
 			q.Set("sni", sni)
 		}
 	} else {

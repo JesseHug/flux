@@ -244,7 +244,39 @@ func TestTsubasaShareSubscriptionAndImportRoundTrip(t *testing.T) {
 	if !strings.Contains(string(rawB64), "tsubasa://") {
 		t.Fatalf("FormatBase64 missing tsubasa link: %s", rawB64)
 	}
-	for _, fmtName := range []string{FormatClash, FormatStash, FormatSingbox, FormatSurge, FormatShadowrocket, FormatLoon, FormatQX} {
+	// Clash / Mihomo exports Tsubasa using the Mihomo Alpha schema.
+	clashBody, _, err := Subscription(FormatClash, []Endpoint{ep}, SubOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`type: "tsubasa"`,
+		`password: "user3-pw-5678"`,
+		`udp: true`,
+		`fec: true`,
+		`look: "quic"`,
+		`hello: "browser"`,
+		`look-name: "www.example.org"`,
+		`also:`,
+		`- "2001:db8::1"`,
+	} {
+		if !strings.Contains(clashBody, want) {
+			t.Fatalf("FormatClash missing %q:\n%s", want, clashBody)
+		}
+	}
+	if strings.Contains(clashBody, "obfs:") {
+		t.Fatalf("FormatClash must not emit obfs alongside look=quic:\n%s", clashBody)
+	}
+	plainClash, _, err := Subscription(FormatClash, []Endpoint{{Name: "Plain", Host: "198.51.100.10", Port: 15300, Inbound: plainIn, Direct: true}}, SubOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(plainClash, "obfs: true") || strings.Contains(plainClash, "look:") {
+		t.Fatalf("plain FormatClash unexpected:\n%s", plainClash)
+	}
+
+	// Non-Mihomo clients continue to filter out Tsubasa.
+	for _, fmtName := range []string{FormatStash, FormatSingbox, FormatSurge, FormatShadowrocket, FormatLoon, FormatQX} {
 		body, _, err := Subscription(fmtName, []Endpoint{ep}, SubOptions{})
 		if err != nil {
 			t.Fatalf("%s: %v", fmtName, err)
@@ -254,7 +286,7 @@ func TestTsubasaShareSubscriptionAndImportRoundTrip(t *testing.T) {
 		}
 	}
 
-	// Import & round-trip.
+	// Import & round-trip (URI -> Clash, and Clash YAML -> URI).
 	nodes, errs := ParseImport(uri)
 	if len(errs) > 0 || len(nodes) != 1 {
 		t.Fatalf("ParseImport failed: nodes=%v errs=%v", nodes, errs)
@@ -262,8 +294,43 @@ func TestTsubasaShareSubscriptionAndImportRoundTrip(t *testing.T) {
 	if ProxyProtocol(nodes[0].Proxy) != ProtocolTsubasa {
 		t.Fatalf("unexpected protocol: %s", ProxyProtocol(nodes[0].Proxy))
 	}
-	rebuilt, ok := ShareURI(Endpoint{Name: nodes[0].Name, Host: nodes[0].Host, Port: nodes[0].Port, Proxy: nodes[0].Proxy})
+	importedEp := Endpoint{Name: nodes[0].Name, Host: nodes[0].Host, Port: nodes[0].Port, Proxy: nodes[0].Proxy}
+	rebuilt, ok := ShareURI(importedEp)
 	if !ok || !strings.HasPrefix(rebuilt, "tsubasa://") || !strings.Contains(rebuilt, "look=quic") {
 		t.Fatalf("round-trip uri wrong: %q ok=%v", rebuilt, ok)
+	}
+	importedClash, _, err := Subscription(FormatClash, []Endpoint{importedEp}, SubOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`type: "tsubasa"`, `look: "quic"`, `hello: "browser"`, `look-name: "www.example.org"`, `also:`} {
+		if !strings.Contains(importedClash, want) {
+			t.Fatalf("imported Clash missing %q:\n%s", want, importedClash)
+		}
+	}
+	if strings.Contains(importedClash, "ip:") || strings.Contains(importedClash, "transport:") {
+		t.Fatalf("imported Clash must strip uri-only keys:\n%s", importedClash)
+	}
+	// Unsupported imported forms (via chain, pure faketcp) are skipped in Clash.
+	for _, rawSkip := range []string{
+		"tsubasa://pw@198.51.100.12:15300?via=relaypw#Via-Node",
+		"tsubasa://pw@198.51.100.13:15300?transport=faketcp#FakeTCP-Node",
+	} {
+		skipNodes, skipErrs := ParseImport(rawSkip)
+		if len(skipErrs) > 0 || len(skipNodes) != 1 {
+			t.Fatalf("ParseImport %s failed: %v", rawSkip, skipErrs)
+		}
+		if _, ok := ClashProxy(Endpoint{Name: skipNodes[0].Name, Host: skipNodes[0].Host, Port: skipNodes[0].Port, Proxy: skipNodes[0].Proxy}); ok {
+			t.Fatalf("ClashProxy must skip %s", rawSkip)
+		}
+	}
+	yamlImport := "proxies:\n  - name: YAML-Tsubasa\n    type: tsubasa\n    server: 198.51.100.20\n    port: 15300\n    password: yaml-pw-1234\n    udp: true\n    fec: true\n    obfs: true\n    also:\n      - 2001:db8::2\n"
+	yamlNodes, yamlErrs := ParseImport(yamlImport)
+	if len(yamlErrs) > 0 || len(yamlNodes) != 1 {
+		t.Fatalf("ParseImport YAML failed: nodes=%v errs=%v", yamlNodes, yamlErrs)
+	}
+	yamlURI, ok := ShareURI(Endpoint{Name: yamlNodes[0].Name, Host: yamlNodes[0].Host, Port: yamlNodes[0].Port, Proxy: yamlNodes[0].Proxy})
+	if !ok || !strings.Contains(yamlURI, "obfs=tls") || !strings.Contains(yamlURI, "also=2001%3Adb8%3A%3A2") {
+		t.Fatalf("YAML -> URI round-trip wrong: %q ok=%v", yamlURI, ok)
 	}
 }
